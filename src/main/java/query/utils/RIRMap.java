@@ -1,14 +1,8 @@
 package query.utils;
 
 import component.operator.in1.map.MapFunction;
-import event.GenericEvent;
-import mappers.QueryRepresentation;
 import usecase.common.Tuple;
 
-import static query.utils.OperatorUtils.setAttributeValue;
-
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.Random;
 
 import static query.utils.OperatorUtils.requireFinite;
@@ -23,16 +17,10 @@ import static query.utils.OperatorUtils.requireFinite;
  */
 public class RIRMap implements MapFunction<Tuple, Tuple> {
 
-    private static final long DEFAULT_RANDOM_SEED = 0x5EED_DA7A_1212L;
-
     private final String field;
     private double min = Double.MAX_VALUE;
     private double max = Double.MIN_VALUE;
     private final Random random;
-
-    public RIRMap(String field) {
-        this(field, DEFAULT_RANDOM_SEED);
-    }
 
     public RIRMap(String field, long seed) {
         this.field = field;

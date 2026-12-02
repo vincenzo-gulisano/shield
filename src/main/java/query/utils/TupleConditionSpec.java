@@ -13,21 +13,16 @@ import usecase.common.Tuple;
  * sharing the same mapper/operator implementation.
  *
  * @param id stable identifier used in serialized operators and generated mapper output
- * @param field optional tuple field associated with the condition, or {@code null} when the
- *              condition is not tied to a single field
  * @param predicate predicate that evaluates the condition for one tuple
  */
 public record TupleConditionSpec(
         String id,
-        String field,
         Predicate<Tuple> predicate) {
 
     /**
      * Creates a condition spec.
      *
-     * <p>The identifier and predicate are required. The field is optional because some conditions,
-     * such as provenance contributor membership, are properties of the tuple as a whole rather than
-     * of one field.
+     * <p>The identifier and predicate are required.
      */
     public TupleConditionSpec {
         Objects.requireNonNull(id, "id");

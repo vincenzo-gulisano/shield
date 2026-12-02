@@ -7,7 +7,6 @@ import component.source.Source;
 import experimental.provenance.ProvenanceQueryTransformer;
 import experimental.provenance.UIDFactory;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -30,10 +29,6 @@ public final class GeoLifeMobilityMainQuery {
     }
 
     private GeoLifeMobilityMainQuery() {
-    }
-
-    public static QueryResult process(List<Tuple> inputStream, String queryId) {
-        return process(inputStream, queryId, Settings.defaults());
     }
 
     public static QueryResult process(List<Tuple> inputStream, String queryId, Settings settings) {
@@ -72,10 +67,6 @@ public final class GeoLifeMobilityMainQuery {
         runUntilSinksFinish(query, List.of(builtQuery.sink()), settings.maxWaitMillis(), "GeoLife mobility query");
         builtQuery.outputTuples().sort(Comparator.comparingLong(Tuple::getTimestamp).thenComparing(Tuple::getKey));
         return new QueryResult(List.copyOf(builtQuery.outputTuples()), instrumentation.snapshot());
-    }
-
-    public static ProvenanceQueryResult processWithProvenance(List<Tuple> inputStream, String queryId) {
-        return processWithProvenance(inputStream, queryId, Settings.defaults());
     }
 
     public static ProvenanceQueryResult processWithProvenance(
@@ -150,28 +141,6 @@ public final class GeoLifeMobilityMainQuery {
                 .connect(hotspotFilter, sink, InactiveBackoff.INSTANCE);
 
         return new BuiltQuery(outputTuples, sink);
-    }
-
-    public static void main(String[] args) throws Exception {
-        String resource = args.length > 0 ? args[0] : GeoLifeTupleReader.DEFAULT_RESOURCE;
-        List<Tuple> input = GeoLifeTupleReader.readResource(resource);
-        long start = System.nanoTime();
-        QueryResult result = process(input, "smoke");
-        long elapsedMillis = Math.round((System.nanoTime() - start) / 1_000_000.0);
-        System.out.printf(
-                "GeoLife mobility query: input=%d output=%d elapsedMs=%d resource=%s%n",
-                input.size(),
-                result.outputTuples().size(),
-                elapsedMillis,
-                resource);
-        System.out.println("Output fields: f1=centroidX f2=centroidY f3=uniqueUsers f4=visitWindows "
-                + "f5=avgSamplesPerVisit f6=avgVisitRadiusMeters");
-        result.outputTuples().stream().limit(20).forEach(tuple -> System.out.printf(
-                "timestamp=%d key=%s fields=%s%n",
-                tuple.getTimestamp(),
-                tuple.getKey(),
-                Arrays.toString(tuple.getFields())));
-        System.exit(0);
     }
 
     private static boolean isStationaryVisit(Tuple tuple, Settings settings) {

@@ -19,7 +19,6 @@ import java.util.function.Function;
 import mappers.QueryMapper;
 import mappers.QueryMapper.ArcType;
 import mappers.QueryMapper.OperatorRepresentation;
-import metrics.privacy.LinkageAttackPrivacy;
 import problem.utils.PrivacyMetricChoice;
 import usecase.geolife.mobility.GeoLifeMobilityStreamAnonymizationProblem;
 import usecase.geolife.mobility.GeoLifeTupleReader;
@@ -34,7 +33,6 @@ public final class RescoreIndividuals {
             "rescore_input_csv_path",
             "rescore_privacy_metric",
             "rescore_k",
-            "rescore_linkage_true_rank_max",
             "rescored_privacy",
             "rescored_semantics",
             "rescored_fidelity",
@@ -93,14 +91,12 @@ public final class RescoreIndividuals {
                     options.inputCsvPath(),
                     options.privacyMetric(),
                     options.semanticsF1Threshold(),
-                    options.k(),
-                    options.linkageTrueRankMax()).qualityFunction();
+                    options.k()).qualityFunction();
             case GEOLIFE_MOBILITY -> new GeoLifeMobilityStreamAnonymizationProblem(
                     options.inputCsvPath(),
                     options.privacyMetric(),
                     options.semanticsF1Threshold(),
-                    options.k(),
-                    options.linkageTrueRankMax()).qualityFunction();
+                    options.k()).qualityFunction();
         };
     }
 
@@ -122,7 +118,6 @@ public final class RescoreIndividuals {
         output.put("rescore_input_csv_path", options.inputCsvPath());
         output.put("rescore_privacy_metric", options.privacyMetric().name());
         output.put("rescore_k", Integer.toString(options.k()));
-        output.put("rescore_linkage_true_rank_max", Integer.toString(options.linkageTrueRankMax()));
         output.put("rescored_privacy", formatDouble(privacy));
         output.put("rescored_semantics", formatDouble(semantics));
         output.put("rescored_fidelity", formatDouble(fidelity));
@@ -271,8 +266,7 @@ public final class RescoreIndividuals {
             String inputCsvPath,
             PrivacyMetricChoice privacyMetric,
             double semanticsF1Threshold,
-            int k,
-            int linkageTrueRankMax) {
+            int k) {
 
         private static Options parse(String[] args) {
             Map<String, String> values = parseNamedArgs(args);
@@ -287,12 +281,9 @@ public final class RescoreIndividuals {
                     values.getOrDefault("input-csv-path", defaultInputCsvPath(useCase)),
                     PrivacyMetricChoice.valueOf(values.getOrDefault(
                             "privacy-metric",
-                            PrivacyMetricChoice.LINKAGE_ATTACK_TRUE_RANK_SCORE.name())),
+                            PrivacyMetricChoice.LINKAGE_ATTACK_TOP_K_CONTAINMENT.name())),
                     Double.parseDouble(values.getOrDefault("semantics-f1-threshold", "0.02")),
-                    Integer.parseInt(values.getOrDefault("k", "20")),
-                    Integer.parseInt(values.getOrDefault(
-                            "linkage-true-rank-max",
-                            Integer.toString(LinkageAttackPrivacy.DEFAULT_TRUE_RANK_MAX))));
+                    Integer.parseInt(values.getOrDefault("k", "20")));
         }
 
         private static Map<String, String> parseNamedArgs(String[] args) {
@@ -339,10 +330,9 @@ public final class RescoreIndividuals {
                         --manifest selected_queries.csv \\
                         --output rescored.csv \\
                         [--input-csv-path datasets/...] \\
-                        [--privacy-metric LINKAGE_ATTACK_TRUE_RANK_SCORE] \\
+                        [--privacy-metric LINKAGE_ATTACK_TOP_K_CONTAINMENT|K_ANONYMITY_CARDINALITY_Q99] \\
                         [--k 20] \\
-                        [--semantics-f1-threshold 0.02] \\
-                        [--linkage-true-rank-max 50]
+                        [--semantics-f1-threshold 0.02]
                     """);
             System.exit(0);
         }

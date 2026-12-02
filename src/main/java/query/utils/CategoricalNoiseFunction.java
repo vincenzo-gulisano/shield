@@ -15,16 +15,10 @@ import static query.utils.OperatorUtils.requireFinite;
  */
 public class CategoricalNoiseFunction implements MapFunction<Tuple, Tuple> {
 
-    private static final long DEFAULT_RANDOM_SEED = 0x5EED_DA7A_CA7EL;
-
     private final String field;
     private final double probability;
     private final Random random;
     private final ObservedCategoricalSampler sampler = new ObservedCategoricalSampler();
-
-    public CategoricalNoiseFunction(String field, double probability) {
-        this(field, probability, DEFAULT_RANDOM_SEED);
-    }
 
     public CategoricalNoiseFunction(String field, double probability, long seed) {
         this.field = field;

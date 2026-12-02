@@ -27,7 +27,7 @@ public final class SourceContributorLinkageCondition {
             throw new IllegalArgumentException("conditionId cannot be blank");
         }
         this.conditionId = conditionId;
-        TupleConditionRegistry.register(new TupleConditionSpec(conditionId, null, this::isContributor));
+        TupleConditionRegistry.register(new TupleConditionSpec(conditionId, this::isContributor));
     }
 
     public void initializeFromProvenanceOutputs(List<Tuple> provenanceOutputs) {
@@ -41,15 +41,7 @@ public final class SourceContributorLinkageCondition {
                 && contributors.contains(tuple.getLinkageId());
     }
 
-    public int contributorCount() {
-        return requireInitialized().size();
-    }
-
-    public Set<Long> contributorLinkageIds() {
-        return requireInitialized();
-    }
-
-    public static Set<Long> sourceContributorLinkageIds(List<Tuple> provenanceOutputs) {
+    private static Set<Long> sourceContributorLinkageIds(List<Tuple> provenanceOutputs) {
         Set<Long> contributors = new LinkedHashSet<>();
         for (Tuple output : provenanceOutputs) {
             for (GenealogTuple contributor : GenealogTraverser.INSTANCE.process(output)) {

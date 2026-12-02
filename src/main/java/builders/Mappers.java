@@ -19,7 +19,6 @@ package builders;
 import io.github.ericmedvet.jnb.core.Cacheable;
 import io.github.ericmedvet.jnb.core.Discoverable;
 import io.github.ericmedvet.jnb.core.Param;
-import mappers.Mapper;
 import mappers.QueryMapper;
 import usecase.common.FieldValueSampler;
 
@@ -27,18 +26,6 @@ import usecase.common.FieldValueSampler;
 public class Mappers {
 
     private Mappers() {
-    }
-
-    // Create a Mapper
-    @SuppressWarnings("unused")
-    @Cacheable
-    public static Mapper treeToQueryMapper(){
-        return new Mapper();
-    }
-
-    @Cacheable
-    public static QueryMapper queryMapper() {
-        return new QueryMapper();
     }
 
     @Cacheable

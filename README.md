@@ -327,4 +327,4 @@ The scripts automatically write six boxplot-summary CSVs per use case, using the
 
 `bash/run_lcl_geolife_experiments.sh` records the development workflow, but has a machine-specific `base_folder` and mostly commented commands; it is not an end-to-end runner. Use the commands above for a fresh run.
 
-Other numbered LCL configs, alternative grammars, and `*.true-rank.nsga2.txt` files are exploratory variants. True-rank configurations use a different linkage objective; they are not part of the paper's top-k-containment evaluation. The root `experiment*.txt`, AirQuality, and the legacy GeoLife query belong to the earlier experiments and are not the entry points for this paper.
+`grammar.generator.LclFlowExistingGrammarSmokeTest` and `grammar.generator.GeoLifeMobilityGrammarSmokeTest` regenerate the checked-in grammars with `TypedGrammarGenerator` and fail if they differ (run them from the repository root with `java -cp "$jar" <class>`).

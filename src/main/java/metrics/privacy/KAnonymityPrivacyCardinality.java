@@ -1,6 +1,5 @@
 package metrics.privacy;
 
-import io.github.ericmedvet.jgea.core.distance.Distance;
 import metrics.privacy.utils.KDTree;
 import metrics.privacy.utils.MetricUtils;
 
@@ -16,21 +15,9 @@ import java.util.stream.Collectors;
  *     distances to the k nearest neighbors in the original dataset.
  * 2.  Cardinality Fidelity: It penalizes solutions that significantly alter the size (cardinality)
  *     of the dataset compared to the original.
- *
- * The metric also exposes descriptive statistics (mean, min, max, quantiles)
- * on the standard deviation values to support detailed analysis and plotting.
  */
 
-public class KAnonymityPrivacyCardinality
-        implements Distance<List<? extends DoubleFieldLookup>> {
-
-    public static class StdDevStats {
-        public double mean = 0.0;
-        public double min = 0.0; // Best-case privacy (Minimum stddev)
-        public double max = 0.0; // Worst-case privacy (Maximum stddev)
-        public double q95 = 0.0;
-        public double q99 = 0.0;
-    }
+public class KAnonymityPrivacyCardinality {
 
     private final int k;
     private final Map<String, Double> inverseStds;
@@ -85,24 +72,6 @@ public class KAnonymityPrivacyCardinality
     }
 
     /**
-     * Implementation of the Distance interface.
-     * Return a single privacy score based on the mean standard deviation.
-     */
-    @Override
-    public Double apply(List<? extends DoubleFieldLookup> original,
-                        List<? extends DoubleFieldLookup> modified) {
-        if (modified == null) {
-            return 0.0;
-        }
-        // Compute raw statistics on standard deviations
-        StdDevStats stats = applyWithStdDevStats(original, modified);
-        double cardinalityFactor = calculateCardinalityFactor(original, modified);
-        // Convert mean standard deviation (privacy risk) into a score to maximize
-        double score = 1.0 / (1.0 + stats.mean);
-        return score * cardinalityFactor;
-    }
-
-    /**
      * Calculate the privacy score based on the 99° percentile of the standard deviation
      */
     public Double applyWithQuantile99(List<? extends DoubleFieldLookup> original, List<? extends DoubleFieldLookup> modified) {
@@ -114,52 +83,6 @@ public class KAnonymityPrivacyCardinality
         double cardinalityFactor = calculateCardinalityFactor(original, modified);
         double score = 1.0 / (1.0 + q99);
         return score * cardinalityFactor;
-    }
-
-    /**
-     * Calculate the privacy score based on the maximum of the standard deviation
-     */
-    public Double applyWithMax(List<? extends DoubleFieldLookup> original, List<? extends DoubleFieldLookup> modified) {
-        if (modified == null) {
-            return 0.0;
-        }
-        StdDevStats stats = applyWithStdDevStats(original, modified);
-        double cardinalityFactor = calculateCardinalityFactor(original, modified);
-        double score = 1.0 / (1.0 + stats.max);
-        return score * cardinalityFactor;
-    }
-
-    /**
-     * Computes statistics directly on the standard deviation of k-nearest-neighbor distances.
-     */
-    public StdDevStats applyWithStdDevStats(
-            List<? extends DoubleFieldLookup> original,
-            List<? extends DoubleFieldLookup> modified) {
-
-        StdDevStats stats = new StdDevStats();
-
-        if (original == null || modified == null ||
-                original.isEmpty() || modified.isEmpty()) {
-            return stats;
-        }
-
-        DoubleAccumulator stddevs = collectStdDevs(original, modified);
-        if (stddevs.isEmpty()) return stats;
-
-        // Sort values to compute quantiles
-        stddevs.sort();
-        int n = stddevs.size();
-
-        // Compute aggregate statistics
-        stats.mean = stddevs.sum() / n;
-
-        stats.min = stddevs.get(0);
-        stats.max = stddevs.get(n - 1);
-
-        stats.q95 = stddevs.get((int) Math.floor(0.95 * (n - 1)));
-        stats.q99 = stddevs.get((int) Math.floor(0.99 * (n - 1)));
-
-        return stats;
     }
 
     private DoubleAccumulator collectStdDevs(
@@ -196,7 +119,7 @@ public class KAnonymityPrivacyCardinality
         return Math.min(sizeRatio, 1.0 / sizeRatio);
     }
 
-    // Converts a GenericEvent into a normalized feature vector
+    // Converts a tuple into a normalized feature vector
     private double[] toVector(DoubleFieldLookup e) {
         double[] v = new double[this.attributes.size()];
         for (int i = 0; i < this.attributes.size(); i++) {
@@ -211,7 +134,6 @@ public class KAnonymityPrivacyCardinality
     private static final class DoubleAccumulator {
         private double[] values;
         private int size;
-        private double sum;
 
         private DoubleAccumulator(int initialCapacity) {
             values = new double[Math.max(0, initialCapacity)];
@@ -222,23 +144,10 @@ public class KAnonymityPrivacyCardinality
                 values = Arrays.copyOf(values, Math.max(4, size * 2));
             }
             values[size++] = value;
-            sum += value;
         }
 
         private boolean isEmpty() {
             return size == 0;
-        }
-
-        private int size() {
-            return size;
-        }
-
-        private double sum() {
-            return sum;
-        }
-
-        private double get(int index) {
-            return values[index];
         }
 
         private double quantile(double p) {

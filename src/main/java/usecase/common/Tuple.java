@@ -22,10 +22,6 @@ public class Tuple extends GenealogTuple implements DoubleFieldLookup {
         this(0L, timestamp, key, null, fs);
     }
 
-    public Tuple(long timestamp, double... fs) {
-        this(0L, timestamp, "", null, fs);
-    }
-
     public Tuple(Tuple other) {
         this(other.stimulus, other.timestamp, other.key, other.linkageId, other.fs);
     }
@@ -68,7 +64,6 @@ public class Tuple extends GenealogTuple implements DoubleFieldLookup {
         return fs;
     }
 
-    @Override
     public void set(String fieldName, double value) {
         fs[indexForFieldName(fieldName)] = value;
     }
@@ -78,11 +73,6 @@ public class Tuple extends GenealogTuple implements DoubleFieldLookup {
             throw new IllegalArgumentException("Field name must have format f<number>: " + fieldName);
         }
         String indexString = fieldName.substring(1);
-        // for (int i = 0; i < indexString.length(); i++) {
-        //     if (!Character.isDigit(indexString.charAt(i))) {
-        //         throw new IllegalArgumentException("Field name must have format f<number>: " + fieldName);
-        //     }
-        // }
         int oneBasedIndex;
         try {
             oneBasedIndex = Integer.parseInt(indexString);

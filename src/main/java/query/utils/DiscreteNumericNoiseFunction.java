@@ -14,15 +14,9 @@ import static query.utils.OperatorUtils.requireFinite;
  */
 public class DiscreteNumericNoiseFunction implements MapFunction<Tuple, Tuple> {
 
-    private static final long DEFAULT_RANDOM_SEED = 0x5EED_DA7A_D15CL;
-
     private final String field;
     private final double percentage;
     private final Random random;
-
-    public DiscreteNumericNoiseFunction(String field, double percentage) {
-        this(field, percentage, DEFAULT_RANDOM_SEED);
-    }
 
     public DiscreteNumericNoiseFunction(String field, double percentage, long seed) {
         this.field = field;

@@ -14,16 +14,10 @@ import static query.utils.OperatorUtils.requireFinite;
  */
 public class DiscreteNumericRIRMap implements MapFunction<Tuple, Tuple> {
 
-    private static final long DEFAULT_RANDOM_SEED = 0x5EED_DA7A_D121L;
-
     private final String field;
     private final Random random;
     private long min = Long.MAX_VALUE;
     private long max = Long.MIN_VALUE;
-
-    public DiscreteNumericRIRMap(String field) {
-        this(field, DEFAULT_RANDOM_SEED);
-    }
 
     public DiscreteNumericRIRMap(String field, long seed) {
         this.field = field;

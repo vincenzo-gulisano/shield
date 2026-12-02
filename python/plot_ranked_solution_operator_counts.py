@@ -36,7 +36,6 @@ OPERATOR_GROUPS = [
         "dag",
         [
             "ConditionalFork",
-            "Fork",
             "MapRIR",
             "MapTimestampPairwiseSwap",
             "MapTimestampGroupShuffle",

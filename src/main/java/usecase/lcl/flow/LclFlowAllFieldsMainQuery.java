@@ -62,10 +62,6 @@ public final class LclFlowAllFieldsMainQuery {
     private LclFlowAllFieldsMainQuery() {
     }
 
-    public static QueryResult process(List<Tuple> inputStream, String queryId) {
-        return process(inputStream, queryId, Settings.defaults());
-    }
-
     public static QueryResult process(List<Tuple> inputStream, String queryId, Settings settings) {
         if (inputStream == null || inputStream.isEmpty()) {
             throw new IllegalArgumentException("inputStream cannot be null or empty");
@@ -91,10 +87,6 @@ public final class LclFlowAllFieldsMainQuery {
         runUntilSinksFinish(query, builtQuery.sinks(), settings.maxWaitMillis(), "LCL all-fields flow query");
 
         return new QueryResult(List.copyOf(builtQuery.outputTuples()), instrumentation.snapshot());
-    }
-
-    public static ProvenanceQueryResult processWithProvenance(List<Tuple> inputStream, String queryId) {
-        return processWithProvenance(inputStream, queryId, Settings.defaults());
     }
 
     public static ProvenanceQueryResult processWithProvenance(

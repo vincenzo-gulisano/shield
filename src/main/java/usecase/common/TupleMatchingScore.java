@@ -20,17 +20,6 @@ public final class TupleMatchingScore {
     private static final double EPSILON = 1e-9;
 
     /**
-     * Defines how numeric tuple fields are compared against the provided threshold.
-     *
-     * <p>Use {@link #ABSOLUTE} when the fields already share a meaningful absolute scale. Use
-     * {@link #RELATIVE} when a percentage-like tolerance is more appropriate.
-     */
-    public enum DistanceMode {
-        ABSOLUTE,
-        RELATIVE
-    }
-
-    /**
      * Grouping key used by the scorer.
      *
      * <p>It is built from the tuple timestamp and tuple key, so callers do not need a separate
@@ -62,29 +51,6 @@ public final class TupleMatchingScore {
     }
 
     /**
-     * Recall-style score: matched original tuples divided by original tuples.
-     *
-     * <p>Use this when missing expected tuples should reduce the score, but extra tuples in the
-     * modified output should not be penalized. This is suitable for outputs where false positives
-     * are not important for the objective.
-     */
-    public static double recall(
-            Map<Key, List<Tuple>> original,
-            Map<Key, List<Tuple>> modified,
-            double threshold,
-            DistanceMode distanceMode) {
-        validateInputs(original, modified, threshold, distanceMode);
-
-        int originalCount = countTuples(original);
-        if (originalCount == 0) {
-            return 1.0;
-        }
-
-        int truePositives = countMatches(original, modified, threshold, distanceMode);
-        return (double) truePositives / originalCount;
-    }
-
-    /**
      * F1-style score over matched tuples.
      *
      * <p>This penalizes both missing original tuples and extra unmatched tuples in the modified
@@ -94,9 +60,8 @@ public final class TupleMatchingScore {
     public static double f1(
             Map<Key, List<Tuple>> original,
             Map<Key, List<Tuple>> modified,
-            double threshold,
-            DistanceMode distanceMode) {
-        validateInputs(original, modified, threshold, distanceMode);
+            double threshold) {
+        validateInputs(original, modified, threshold);
 
         int originalCount = countTuples(original);
         int modifiedCount = countTuples(modified);
@@ -104,7 +69,7 @@ public final class TupleMatchingScore {
             return originalCount == modifiedCount ? 1.0 : 0.0;
         }
 
-        int truePositives = countMatches(original, modified, threshold, distanceMode);
+        int truePositives = countMatches(original, modified, threshold);
         int falseNegatives = originalCount - truePositives;
         int falsePositives = modifiedCount - truePositives;
 
@@ -119,19 +84,17 @@ public final class TupleMatchingScore {
     /**
      * Count all one-to-one tuple matches across all keys.
      *
-     * <p>Used internally by both {@link #recall(Map, Map, double, DistanceMode)} and
-     * {@link #f1(Map, Map, double, DistanceMode)}. Each key group is matched independently, so a
+     * <p>Used internally by {@link #f1(Map, Map, double)}. Each key group is matched independently, so a
      * tuple can only match another tuple with the same timestamp/key.
      */
     private static int countMatches(
             Map<Key, List<Tuple>> original,
             Map<Key, List<Tuple>> modified,
-            double threshold,
-            DistanceMode distanceMode) {
+            double threshold) {
         int matches = 0;
         for (Map.Entry<Key, List<Tuple>> entry : original.entrySet()) {
             List<Tuple> modifiedTuples = modified.getOrDefault(entry.getKey(), List.of());
-            matches += countMaxMatches(entry.getValue(), modifiedTuples, threshold, distanceMode);
+            matches += countMaxMatches(entry.getValue(), modifiedTuples, threshold);
         }
         return matches;
     }
@@ -146,15 +109,14 @@ public final class TupleMatchingScore {
     private static int countMaxMatches(
             List<Tuple> original,
             List<Tuple> modified,
-            double threshold,
-            DistanceMode distanceMode) {
+            double threshold) {
         int[] matchedOriginalByModified = new int[modified.size()];
         Arrays.fill(matchedOriginalByModified, -1);
 
         int matches = 0;
         for (int i = 0; i < original.size(); i++) {
             boolean[] seenModified = new boolean[modified.size()];
-            if (tryMatch(i, original, modified, threshold, distanceMode,
+            if (tryMatch(i, original, modified, threshold,
                     matchedOriginalByModified, seenModified)) {
                 matches++;
             }
@@ -174,19 +136,18 @@ public final class TupleMatchingScore {
             List<Tuple> original,
             List<Tuple> modified,
             double threshold,
-            DistanceMode distanceMode,
             int[] matchedOriginalByModified,
             boolean[] seenModified) {
         for (int modifiedIndex = 0; modifiedIndex < modified.size(); modifiedIndex++) {
             if (seenModified[modifiedIndex]
                     || !tuplesMatch(original.get(originalIndex), modified.get(modifiedIndex),
-                    threshold, distanceMode)) {
+                    threshold)) {
                 continue;
             }
             seenModified[modifiedIndex] = true;
             if (matchedOriginalByModified[modifiedIndex] == -1
                     || tryMatch(matchedOriginalByModified[modifiedIndex], original, modified,
-                    threshold, distanceMode, matchedOriginalByModified, seenModified)) {
+                    threshold, matchedOriginalByModified, seenModified)) {
                 matchedOriginalByModified[modifiedIndex] = originalIndex;
                 return true;
             }
@@ -195,7 +156,7 @@ public final class TupleMatchingScore {
     }
 
     /**
-     * Check whether two tuples match under the configured distance rule.
+     * Check whether two tuples match within the relative-error threshold.
      *
      * <p>Used by the matching routine. It compares all tuple fields {@code f1..fN}; if the tuples
      * do not have the same number of fields, comparison is invalid and an exception is thrown.
@@ -203,8 +164,7 @@ public final class TupleMatchingScore {
     private static boolean tuplesMatch(
             Tuple original,
             Tuple modified,
-            double threshold,
-            DistanceMode distanceMode) {
+            double threshold) {
         if (original.getNumFields() != modified.getNumFields()) {
             throw new IllegalArgumentException(
                     "Cannot compare tuples with different field counts: "
@@ -212,7 +172,7 @@ public final class TupleMatchingScore {
         }
         for (int i = 1; i <= original.getNumFields(); i++) {
             String field = "f" + i;
-            if (!valuesMatch(original.lookup(field), modified.lookup(field), threshold, distanceMode)) {
+            if (!valuesMatch(original.lookup(field), modified.lookup(field), threshold)) {
                 return false;
             }
         }
@@ -220,24 +180,19 @@ public final class TupleMatchingScore {
     }
 
     /**
-     * Check whether two numeric field values are close enough.
+     * Check whether two numeric field values are within the relative-error threshold.
      *
-     * <p>Used by {@link #tuplesMatch(Tuple, Tuple, double, DistanceMode)} for each field. NaN
+     * <p>Used by {@link #tuplesMatch(Tuple, Tuple, double)} for each field. NaN
      * values only match other NaN values.
      */
     private static boolean valuesMatch(
             double original,
             double modified,
-            double threshold,
-            DistanceMode distanceMode) {
+            double threshold) {
         if (Double.isNaN(original) || Double.isNaN(modified)) {
             return Double.isNaN(original) && Double.isNaN(modified);
         }
-        double absoluteError = Math.abs(original - modified);
-        return switch (distanceMode) {
-            case ABSOLUTE -> absoluteError <= threshold;
-            case RELATIVE -> absoluteError / Math.max(Math.abs(original), EPSILON) <= threshold;
-        };
+        return Math.abs(original - modified) / Math.max(Math.abs(original), EPSILON) <= threshold;
     }
 
     /**
@@ -256,22 +211,17 @@ public final class TupleMatchingScore {
     /**
      * Validate common scorer inputs before matching starts.
      *
-     * <p>Used by the public scoring methods to fail early on null maps, invalid thresholds, or a
-     * missing distance mode.
+     * <p>Used by the public scoring methods to fail early on null maps or invalid thresholds.
      */
     private static void validateInputs(
             Map<Key, List<Tuple>> original,
             Map<Key, List<Tuple>> modified,
-            double threshold,
-            DistanceMode distanceMode) {
+            double threshold) {
         if (original == null || modified == null) {
             throw new IllegalArgumentException("Input maps cannot be null");
         }
         if (threshold < 0.0 || Double.isNaN(threshold)) {
             throw new IllegalArgumentException("Threshold must be a non-negative number");
-        }
-        if (distanceMode == null) {
-            throw new IllegalArgumentException("Distance mode cannot be null");
         }
     }
 }

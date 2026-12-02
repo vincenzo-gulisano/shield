@@ -63,19 +63,9 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   private static final Logger logger = LoggerFactory.getLogger(QueryMapper.class);
   private static final String URIR = "urir";
   private static final String DRIR = "drir";
-  private static final String UCR = "ucr";
-  private static final String DCR = "dcr";
 
   private final FieldValueSampler fieldValueSampler;
   private final String conditionId;
-
-  public QueryMapper() {
-    this(null, null);
-  }
-
-  public QueryMapper(FieldValueSampler fieldValueSampler) {
-    this(fieldValueSampler, null);
-  }
 
   public QueryMapper(FieldValueSampler fieldValueSampler, String conditionId) {
     this.fieldValueSampler = fieldValueSampler;
@@ -114,10 +104,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     if (previousNode == null) {
       throw new IllegalArgumentException("Previous node cannot be null when parsing a <pipeline> node");
     }
-    if (pipelineNode.label().equals("<empty_pipeline>")) {
-      return previousNode;
-    }
-
     if (pipelineNode.children().size() == 1 && isPipelineNode(pipelineNode.child(0).label())) {
       return parsePipelineNode(pipelineNode.child(0), previousNode, g, operatorCounters);
     }
@@ -137,10 +123,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     if (step == null) {
       throw new IllegalArgumentException("Failed to parse <operator> node in the grammar tree");
     }
-    // g.addNode(step);
-    // g.setArcValue(previousNode, step, Arc.DEFAULT_ARC);
-    // previousNode = step;
-
     if (nextPipelineNode != null) {
       return parsePipelineNode(nextPipelineNode, step, g, operatorCounters);
     }
@@ -214,12 +196,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
             parseMapConditionPreservingNoiseNode(specificOpNode, id, FieldSemanticType.NOMINAL_CATEGORICAL),
             previousNode, g);
       }
-      case "<map_rir>" -> {
-        String id = "MR" + operatorCounters.merge("MapRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapRIRNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
-            previousNode, g);
-      }
       case "<map_rir_continuous_numeric>" -> {
         String id = "MR" + operatorCounters.merge("MapRIR", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
@@ -262,14 +238,14 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
             parseMapAggregateNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_timestamp_pairwise_swap>", "<map_timestamp_pairwise_swap_nominal>",
+      case "<map_timestamp_pairwise_swap_nominal>",
           "<map_timestamp_pairwise_swap_discrete_numeric>", "<map_timestamp_pairwise_swap_continuous_numeric>" -> {
         String id = "MTS" + operatorCounters.merge("MapTimestampPairwiseSwap", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
             parseMapTimestampPairwiseSwapNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_timestamp_group_shuffle>", "<map_timestamp_group_shuffle_nominal>",
+      case "<map_timestamp_group_shuffle_nominal>",
           "<map_timestamp_group_shuffle_discrete_numeric>", "<map_timestamp_group_shuffle_continuous_numeric>" -> {
         String id = "MTG" + operatorCounters.merge("MapTimestampGroupShuffle", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
@@ -290,14 +266,10 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
             parseMapConditionPartitionShuffleNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<fork_ops_join>" -> {
-        return parseForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
-      }
       case "<contributor_root>", "<query_condition_fork_sorted>", "<query_condition_fork_unsorted>" -> {
         return parseQueryConditionForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
       }
-      case "<fork_discrete_numeric>", "<fork_continuous_numeric>", "<fork_nominal>",
-          "<fork_discrete_numeric_sorted>", "<fork_continuous_numeric_sorted>", "<fork_nominal_sorted>",
+      case "<fork_discrete_numeric_sorted>", "<fork_continuous_numeric_sorted>", "<fork_nominal_sorted>",
           "<fork_discrete_numeric_unsorted>", "<fork_continuous_numeric_unsorted>", "<fork_nominal_unsorted>" -> {
         return parseConditionalForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
       }
@@ -305,15 +277,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
         throw new IllegalArgumentException("Unknown operator type found in grammar tree: " + specificOpNode.label());
     }
   }
-
-  // private static String numberedRepresentation(String representation,
-  // Map<String, Integer> operatorCounters) {
-  // int parenthesisIndex = representation.indexOf('(');
-  // String operatorName = parenthesisIndex >= 0 ? representation.substring(0,
-  // parenthesisIndex) : representation;
-  // int n = operatorCounters.merge(operatorName, 1, Integer::sum);
-  // return operatorName + "(" + n + ")";
-  // }
 
   private OperatorRepresentation addSimpleOperatorStepToGraph(OperatorRepresentation step,
       OperatorRepresentation previousNode, Graph<OperatorRepresentation, ArcType> g) {
@@ -380,14 +343,12 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     return switch (value) {
       case URIR -> fieldValueSampler.urir(field);
       case DRIR -> fieldValueSampler.drir(field);
-      case UCR -> fieldValueSampler.ucr(field);
-      case DCR -> fieldValueSampler.dcr(field);
       default -> throw new IllegalArgumentException("Unknown sampled filter value: " + value);
     };
   }
 
   private static boolean isSampledValue(String value) {
-    return value.equals(URIR) || value.equals(DRIR) || value.equals(UCR) || value.equals(DCR);
+    return value.equals(URIR) || value.equals(DRIR);
   }
 
   private OperatorRepresentation parseMapDuplicateNode(Tree<String> specificOpNode, String id) {
@@ -483,31 +444,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     };
   }
 
-  private OperatorRepresentation parseForkJoinNode(Tree<String> specificOpNode,
-      OperatorRepresentation previousNode, Graph<OperatorRepresentation, ArcType> g,
-      Map<String, Integer> operatorCounters) {
-    if (specificOpNode.children().size() != 2) {
-      throw new IllegalArgumentException(
-          "A <fork_ops_join> node must have exactly 2 children, representing the two branches of the fork");
-    }
-    if (!isPipelineNode(specificOpNode.child(0).label())
-        || !isPipelineNode(specificOpNode.child(1).label())) {
-      throw new IllegalArgumentException("The children of a <fork_ops_join> node must be pipeline nodes");
-    }
-
-    Tree<String> leftPipelineNode = specificOpNode.child(0);
-    Tree<String> rightPipelineNode = specificOpNode.child(1);
-
-    String forkId = "FK" + operatorCounters.merge("Fork", 1, Integer::sum);
-
-    OperatorRepresentation forkOp = new Fork(forkId);
-    g.addNode(forkOp);
-    g.setArcValue(previousNode, forkOp, ArcType.DEFAULT_ARC);
-
-    return parseBranchPipelinesAndJoin(leftPipelineNode, rightPipelineNode, forkOp, g, operatorCounters);
-
-  }
-
   private OperatorRepresentation parseConditionalForkJoinNode(Tree<String> specificOpNode,
       OperatorRepresentation previousNode, Graph<OperatorRepresentation, ArcType> g,
       Map<String, Integer> operatorCounters) {
@@ -565,34 +501,14 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
       OperatorRepresentation forkOp,
       Graph<OperatorRepresentation, ArcType> g,
       Map<String, Integer> operatorCounters) {
-    if (isEmptyPipelineNode(leftPipelineNode) && isEmptyPipelineNode(rightPipelineNode)) {
-      throw new IllegalArgumentException("A fork cannot have two empty branches");
-    }
-
     String unionId = "U" + operatorCounters.merge("Union", 1, Integer::sum);
     OperatorRepresentation joinOp = new Union(unionId);
     g.addNode(joinOp);
 
-    OperatorRepresentation leftBranch = null;
-    if (isEmptyPipelineNode(leftPipelineNode)) {
-      g.setArcValue(forkOp, joinOp, ArcType.DEFAULT_ARC);
-    } else {
-      leftBranch = parsePipelineNode(leftPipelineNode, forkOp, g, operatorCounters);
-    }
-
-    OperatorRepresentation rightBranch = null;
-    if (isEmptyPipelineNode(rightPipelineNode)) {
-      g.setArcValue(forkOp, joinOp, ArcType.DEFAULT_ARC);
-    } else {
-      rightBranch = parsePipelineNode(rightPipelineNode, forkOp, g, operatorCounters);
-    }
-
-    if (leftBranch != null) {
-      g.setArcValue(leftBranch, joinOp, ArcType.DEFAULT_ARC);
-    }
-    if (rightBranch != null) {
-      g.setArcValue(rightBranch, joinOp, ArcType.DEFAULT_ARC);
-    }
+    OperatorRepresentation leftBranch = parsePipelineNode(leftPipelineNode, forkOp, g, operatorCounters);
+    OperatorRepresentation rightBranch = parsePipelineNode(rightPipelineNode, forkOp, g, operatorCounters);
+    g.setArcValue(leftBranch, joinOp, ArcType.DEFAULT_ARC);
+    g.setArcValue(rightBranch, joinOp, ArcType.DEFAULT_ARC);
 
     return joinOp;
   }
@@ -618,7 +534,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
 
     if (isOperatorNode(content)) {
       sb.append("\t".repeat(level)).append(operatorName(content)).append('\n');
-      if (content.equals("<fork_ops_join>") || content.startsWith("<fork_")) {
+      if (content.startsWith("<fork_")) {
         int printedPipelines = 0;
         for (int i = 0; i < node.children().size(); i++) {
           if (!node.child(i).label().equals("<pipeline>")) {
@@ -640,19 +556,18 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
           "<filter_query_condition>", "<map_duplicate>", "<map_noise>", "<map_noise_nominal>",
           "<map_noise_discrete_numeric>", "<map_noise_continuous_numeric>",
           "<map_condition_preserving_noise_nominal>", "<map_condition_preserving_noise_discrete_numeric>",
-          "<map_condition_preserving_noise_continuous_numeric>", "<map_rir>", "<map_rir_nominal>",
+          "<map_condition_preserving_noise_continuous_numeric>", "<map_rir_nominal>",
           "<map_rir_discrete_numeric>", "<map_rir_continuous_numeric>", "<map_condition_preserving_rir_nominal>",
           "<map_condition_preserving_rir_discrete_numeric>", "<map_condition_preserving_rir_continuous_numeric>",
           "<map_aggregate>", "<map_aggregate_discrete_numeric>",
-          "<map_aggregate_continuous_numeric>", "<map_timestamp_pairwise_swap>",
+          "<map_aggregate_continuous_numeric>",
           "<map_timestamp_pairwise_swap_nominal>", "<map_timestamp_pairwise_swap_discrete_numeric>",
-          "<map_timestamp_pairwise_swap_continuous_numeric>", "<map_timestamp_group_shuffle>",
+          "<map_timestamp_pairwise_swap_continuous_numeric>",
           "<map_timestamp_group_shuffle_nominal>", "<map_timestamp_group_shuffle_discrete_numeric>",
           "<map_timestamp_group_shuffle_continuous_numeric>", "<map_condition_pairwise_swap_nominal>",
           "<map_condition_pairwise_swap_discrete_numeric>", "<map_condition_pairwise_swap_continuous_numeric>",
           "<map_condition_partition_shuffle_nominal>", "<map_condition_partition_shuffle_discrete_numeric>",
-          "<map_condition_partition_shuffle_continuous_numeric>", "<fork_ops_join>", "<fork_discrete_numeric>",
-          "<fork_continuous_numeric>", "<fork_nominal>", "<contributor_root>", "<fork_discrete_numeric_sorted>",
+          "<map_condition_partition_shuffle_continuous_numeric>", "<contributor_root>", "<fork_discrete_numeric_sorted>",
           "<fork_continuous_numeric_sorted>", "<fork_nominal_sorted>", "<fork_discrete_numeric_unsorted>",
           "<fork_continuous_numeric_unsorted>", "<fork_nominal_unsorted>", "<query_condition_fork_sorted>",
           "<query_condition_fork_unsorted>" -> true;
@@ -663,12 +578,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   private static boolean isPipelineNode(String content) {
     return content.equals("<pipeline>")
         || content.equals("<sorted_pipeline>")
-        || content.equals("<unsorted_pipeline>")
-        || content.equals("<empty_pipeline>");
-  }
-
-  private static boolean isEmptyPipelineNode(Tree<String> node) {
-    return node.label().equals("<empty_pipeline>");
+        || content.equals("<unsorted_pipeline>");
   }
 
   private static boolean isOperatorWrapperNode(String content) {
@@ -706,61 +616,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     return sb.toString();
   }
 
-  public static String fieldUsedBy(Object node) {
-    if (node instanceof QueryMapper.FilterOperator filterOperator) {
-      return filterOperator.field();
-    }
-    if (node instanceof QueryMapper.FilterQueryCondition filterQueryCondition) {
-      return TupleConditionSpec.fromId(filterQueryCondition.conditionId()).field();
-    }
-    if (node instanceof QueryMapper.MapNoise mapNoise) {
-      return mapNoise.field();
-    }
-    if (node instanceof QueryMapper.MapConditionPreservingNoise mapConditionPreservingNoise) {
-      return mapConditionPreservingNoise.field();
-    }
-    if (node instanceof QueryMapper.MapRIR mapRIR) {
-      return mapRIR.field();
-    }
-    if (node instanceof QueryMapper.MapConditionPreservingRIR mapConditionPreservingRIR) {
-      return mapConditionPreservingRIR.field();
-    }
-    if (node instanceof QueryMapper.MapAggregate mapAggregate) {
-      return mapAggregate.field();
-    }
-    if (node instanceof QueryMapper.MapTimestampPairwiseSwap mapTimestampPairwiseSwap) {
-      return mapTimestampPairwiseSwap.field();
-    }
-    if (node instanceof QueryMapper.MapTimestampGroupShuffle mapTimestampGroupShuffle) {
-      return mapTimestampGroupShuffle.field();
-    }
-    if (node instanceof QueryMapper.MapConditionPairwiseSwap mapConditionPairwiseSwap) {
-      return mapConditionPairwiseSwap.field();
-    }
-    if (node instanceof QueryMapper.MapConditionPartitionShuffle mapConditionPartitionShuffle) {
-      return mapConditionPartitionShuffle.field();
-    }
-    if (node instanceof QueryMapper.ConditionalFork conditionalFork) {
-      return conditionalFork.field();
-    }
-    if (node instanceof QueryMapper.QueryConditionFork queryConditionFork) {
-      return TupleConditionSpec.fromId(queryConditionFork.conditionId()).field();
-    }
-    return null;
-  }
-
-  // public enum OperatorType {
-  // FILTER,
-  // MAP_DUPLICATE,
-  // MAP_NOISE,
-  // MAP_RIR,
-  // MAP_AGGREGATE,
-  // FORK,
-  // UNION,
-  // SOURCE,
-  // SINK
-  // }
-
   public enum MapAggregateAggregatorFunction {
     MIN,
     AVG,
@@ -792,7 +647,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   public sealed interface OperatorRepresentation
       permits FilterOperator, FilterQueryCondition, MapDuplicate, MapNoise, MapConditionPreservingNoise,
       MapRIR, MapConditionPreservingRIR, MapAggregate, MapTimestampPairwiseSwap, MapTimestampGroupShuffle,
-      MapConditionPairwiseSwap, MapConditionPartitionShuffle, Fork, ConditionalFork, QueryConditionFork,
+      MapConditionPairwiseSwap, MapConditionPartitionShuffle, ConditionalFork, QueryConditionFork,
       Union, Source, Sink {
     public String getID();
   }
@@ -846,10 +701,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
 
   public record MapNoise(String id, String field, double probability, FieldSemanticType fieldType)
       implements OperatorRepresentation {
-    public MapNoise(String id, String field, double probability) {
-      this(id, field, probability, FieldSemanticType.CONTINUOUS_NUMERIC);
-    }
-
     @Override
     public String getID() {
       return id;
@@ -884,10 +735,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   }
 
   public record MapRIR(String id, String field, FieldSemanticType fieldType) implements OperatorRepresentation {
-    public MapRIR(String id, String field) {
-      this(id, field, FieldSemanticType.CONTINUOUS_NUMERIC);
-    }
-
     @Override
     public String getID() {
       return id;
@@ -977,13 +824,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
           field,
           TupleConditionSpec.fromId(conditionId),
           deterministicSeed("MapConditionPartitionShuffle", id, field, conditionId));
-    }
-  }
-
-  public record Fork(String id) implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
     }
   }
 
@@ -1097,7 +937,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
       case "MapTimestampGroupShuffle" -> parseMapTimestampGroupShuffleFromString(representation);
       case "MapConditionPairwiseSwap" -> parseMapConditionPairwiseSwapFromString(representation);
       case "MapConditionPartitionShuffle" -> parseMapConditionPartitionShuffleFromString(representation);
-      case "Fork" -> parseForkFromString(representation);
       case "ConditionalFork" -> parseConditionalForkFromString(representation);
       case "QueryConditionFork" -> parseQueryConditionForkFromString(representation);
       case "Union" -> parseUnionFromString(representation);
@@ -1204,10 +1043,6 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         requiredParam(params, "conditionId", representation));
-  }
-
-  public static Fork parseForkFromString(String representation) {
-    return new Fork(requiredParam(parseOperatorParams(representation, "Fork"), "id", representation));
   }
 
   public static ConditionalFork parseConditionalForkFromString(String representation) {

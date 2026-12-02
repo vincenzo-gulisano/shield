@@ -15,15 +15,9 @@ import static query.utils.OperatorUtils.requireFinite;
  */
 public class CategoricalRIRMap implements MapFunction<Tuple, Tuple> {
 
-    private static final long DEFAULT_RANDOM_SEED = 0x5EED_DA7A_C471L;
-
     private final String field;
     private final Random random;
     private final ObservedCategoricalSampler sampler = new ObservedCategoricalSampler();
-
-    public CategoricalRIRMap(String field) {
-        this(field, DEFAULT_RANDOM_SEED);
-    }
 
     public CategoricalRIRMap(String field, long seed) {
         this.field = field;

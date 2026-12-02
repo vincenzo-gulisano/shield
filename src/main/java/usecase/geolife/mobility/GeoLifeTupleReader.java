@@ -18,10 +18,6 @@ public final class GeoLifeTupleReader {
     private GeoLifeTupleReader() {
     }
 
-    public static List<Tuple> readDefaultResource() throws IOException {
-        return readResource(DEFAULT_RESOURCE);
-    }
-
     public static List<Tuple> loadUnchecked(String resourcePath) {
         try {
             return readResource(resourcePath);

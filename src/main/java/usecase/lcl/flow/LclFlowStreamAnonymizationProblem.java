@@ -20,7 +20,6 @@ import query.LiebreAnonymizationQueryFromGraph;
 import query.LiebreContext;
 import usecase.common.Tuple;
 import usecase.common.TupleMatchingScore;
-import usecase.common.TupleMatchingScore.DistanceMode;
 import usecase.common.flow.StreamFlowSnapshotSimilarity;
 
 public class LclFlowStreamAnonymizationProblem implements
@@ -67,15 +66,6 @@ public class LclFlowStreamAnonymizationProblem implements
             PrivacyMetricChoice privacyMetricChoice,
             double semanticsF1Threshold,
             int k) {
-        this(inputCsvPath, privacyMetricChoice, semanticsF1Threshold, k, LinkageAttackPrivacy.DEFAULT_TRUE_RANK_MAX);
-    }
-
-    public LclFlowStreamAnonymizationProblem(
-            String inputCsvPath,
-            PrivacyMetricChoice privacyMetricChoice,
-            double semanticsF1Threshold,
-            int k,
-            int linkageTrueRankMax) {
         this.inputCsvPath = inputCsvPath;
         this.privacyMetricChoice = privacyMetricChoice;
         this.semanticsF1Threshold = semanticsF1Threshold;
@@ -97,8 +87,7 @@ public class LclFlowStreamAnonymizationProblem implements
                         this.inputTuples,
                         k,
                         LINKAGE_ATTACK_QUASI_IDENTIFIER_ATTRIBUTES,
-                        LINKAGE_ATTACK_QUASI_IDENTIFIER_TYPES,
-                        linkageTrueRankMax)
+                        LINKAGE_ATTACK_QUASI_IDENTIFIER_TYPES)
                 : null;
         this.fidelitySimilarity = new StreamFlowSnapshotSimilarity(baselineOutcome.flow());
     }
@@ -132,8 +121,7 @@ public class LclFlowStreamAnonymizationProblem implements
                 qualities.put("semantics", TupleMatchingScore.f1(
                         TupleMatchingScore.groupByTimestampAndKey(baselineOutcome.outputTuples()),
                         TupleMatchingScore.groupByTimestampAndKey(modifiedOutcome.outputTuples()),
-                        semanticsF1Threshold,
-                        DistanceMode.RELATIVE));
+                        semanticsF1Threshold));
                 return qualities;
             } catch (Exception e) {
                 throw new RuntimeException(
@@ -144,20 +132,12 @@ public class LclFlowStreamAnonymizationProblem implements
         };
     }
 
-    public LclFlowAllFieldsMainQuery.QueryResult baselineOutcome() {
-        return baselineOutcome;
-    }
-
     private double privacyScore(List<Tuple> modifiedEvents) {
         return switch (privacyMetricChoice) {
-            case K_ANONYMITY_CARDINALITY -> requireKAnonymityPrivacy().apply(inputTuples, modifiedEvents);
-            case K_ANONYMITY_CARDINALITY_MAX -> requireKAnonymityPrivacy().applyWithMax(inputTuples, modifiedEvents);
             case K_ANONYMITY_CARDINALITY_Q99 -> requireKAnonymityPrivacy().applyWithQuantile99(
                     inputTuples,
                     modifiedEvents);
-            case LINKAGE_ATTACK_EXPECTED_SUCCESS -> requireLinkageAttackPrivacy().applyExpectedSuccess(modifiedEvents);
             case LINKAGE_ATTACK_TOP_K_CONTAINMENT -> requireLinkageAttackPrivacy().applyTopKContainment(modifiedEvents);
-            case LINKAGE_ATTACK_TRUE_RANK_SCORE -> requireLinkageAttackPrivacy().applyTrueRankScore(modifiedEvents);
         };
     }
 
@@ -169,17 +149,15 @@ public class LclFlowStreamAnonymizationProblem implements
 
     private static boolean usesLinkageAttackMetric(PrivacyMetricChoice privacyMetricChoice) {
         return switch (privacyMetricChoice) {
-            case LINKAGE_ATTACK_EXPECTED_SUCCESS, LINKAGE_ATTACK_TOP_K_CONTAINMENT,
-                    LINKAGE_ATTACK_TRUE_RANK_SCORE -> true;
-            case K_ANONYMITY_CARDINALITY, K_ANONYMITY_CARDINALITY_MAX, K_ANONYMITY_CARDINALITY_Q99 -> false;
+            case LINKAGE_ATTACK_TOP_K_CONTAINMENT -> true;
+            case K_ANONYMITY_CARDINALITY_Q99 -> false;
         };
     }
 
     private static boolean usesKAnonymityMetric(PrivacyMetricChoice privacyMetricChoice) {
         return switch (privacyMetricChoice) {
-            case K_ANONYMITY_CARDINALITY, K_ANONYMITY_CARDINALITY_MAX, K_ANONYMITY_CARDINALITY_Q99 -> true;
-            case LINKAGE_ATTACK_EXPECTED_SUCCESS, LINKAGE_ATTACK_TOP_K_CONTAINMENT,
-                    LINKAGE_ATTACK_TRUE_RANK_SCORE -> false;
+            case K_ANONYMITY_CARDINALITY_Q99 -> true;
+            case LINKAGE_ATTACK_TOP_K_CONTAINMENT -> false;
         };
     }
 

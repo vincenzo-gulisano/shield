@@ -1,7 +1,6 @@
 package usecase.lcl.flow;
 
 import java.util.List;
-import java.util.Set;
 import usecase.common.Tuple;
 import usecase.common.provenance.SourceContributorLinkageCondition;
 
@@ -35,21 +34,5 @@ public final class LclFlowContributorCondition {
                         "lcl-flow-contributor-condition",
                         querySettings);
         CONDITION.initializeFromProvenanceOutputs(provenance.outputTuples());
-    }
-
-    public static boolean isContributor(Tuple tuple) {
-        return CONDITION.isContributor(tuple);
-    }
-
-    public static int contributorCount() {
-        return CONDITION.contributorCount();
-    }
-
-    public static Set<Long> contributorLinkageIds() {
-        return CONDITION.contributorLinkageIds();
-    }
-
-    static Set<Long> sourceContributorLinkageIds(List<Tuple> provenanceOutputs) {
-        return SourceContributorLinkageCondition.sourceContributorLinkageIds(provenanceOutputs);
     }
 }

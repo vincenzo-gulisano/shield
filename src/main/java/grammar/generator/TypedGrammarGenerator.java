@@ -1,8 +1,5 @@
 package grammar.generator;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -127,33 +124,6 @@ public final class TypedGrammarGenerator {
         }
 
         /**
-         * Default choices for typed grammars.
-         */
-        public static Options defaults() {
-            return new Options(
-                    true,
-                    PipelineMode.FLAT,
-                    OperatorOrdering.TYPE_GROUPED,
-                    false,
-                    false,
-                    false,
-                    true,
-                    true,
-                    true,
-                    true,
-                    true,
-                    true,
-                    false,
-                    false,
-                    3,
-                    10,
-                    List.of("0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"),
-                    List.of("0.01", "0.05", "0.10", "0.25"),
-                    List.of("urir", "drir"), // uniform random in range; distribution-based random in range
-                    List.of("ucr", "dcr")); // uniform categorical random; distribution-based categorical random
-        }
-
-        /**
          * Default operator set with timestamp-sensitive operators protected from post-union
          * placement.
          */
@@ -173,33 +143,6 @@ public final class TypedGrammarGenerator {
                     true,
                     false,
                     false,
-                    3,
-                    10,
-                    List.of("0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"),
-                    List.of("0.01", "0.05", "0.10", "0.25"),
-                    List.of("urir", "drir"),
-                    List.of("ucr", "dcr"));
-        }
-
-        /**
-         * Timestamp-aware grammar shape used by query/provenance-aware LCL-flow experiments.
-         */
-        public static Options queryConditionAwareDefaults() {
-            return new Options(
-                    true,
-                    PipelineMode.TIMESTAMP_AWARE,
-                    OperatorOrdering.CATEGORY_GROUPED,
-                    false,
-                    false,
-                    true,
-                    true,
-                    false,
-                    false,
-                    true,
-                    false,
-                    false,
-                    true,
-                    true,
                     3,
                     10,
                     List.of("0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"),
@@ -284,43 +227,9 @@ public final class TypedGrammarGenerator {
                     nominalFallbackValues);
         }
 
-        public Options withOperatorOrdering(OperatorOrdering operatorOrdering) {
-            return new Options(
-                    includeConditionalForks,
-                    pipelineMode,
-                    operatorOrdering,
-                    useSortedOperatorWrappers,
-                    forceContributorRoot,
-                    includeQueryConditionOperators,
-                    includeMapDuplicate,
-                    includeNoiseOperators,
-                    includeRirOperators,
-                    includeAggregateOperators,
-                    includeTimestampPairwiseSwap,
-                    includeTimestampGroupShuffle,
-                    includeConditionPreservingOperators,
-                    includeConditionTimestampOperators,
-                    minWindow,
-                    maxWindow,
-                    probabilities,
-                    percentages,
-                    numericValues,
-                    nominalFallbackValues);
-        }
-
         public Options withContributorRoot() {
             return withContributorRoot(true);
         }
-    }
-
-    /**
-     * Generate a typed BNF grammar.
-     *
-     * <p>The generated grammar contains no legacy untyped operators. This keeps it useful as a
-     * clean target grammar while leaving existing grammars and configs untouched.
-     */
-    public static String generate(List<FieldDefinition> fields) {
-        return generate(fields, Options.defaults());
     }
 
     /**
@@ -343,18 +252,6 @@ public final class TypedGrammarGenerator {
         appendValueDefinitions(grammar, fieldsByType, options);
 
         return grammar.toString();
-    }
-
-    /**
-     * Write a generated grammar directly to a file.
-     */
-    public static void write(List<FieldDefinition> fields, Options options, Path outputPath) throws IOException {
-        Objects.requireNonNull(outputPath, "outputPath cannot be null");
-        Path parent = outputPath.toAbsolutePath().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Files.writeString(outputPath, generate(fields, options));
     }
 
     private record OperatorRuleSet(

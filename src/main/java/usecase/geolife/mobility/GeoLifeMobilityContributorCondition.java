@@ -1,7 +1,6 @@
 package usecase.geolife.mobility;
 
 import java.util.List;
-import java.util.Set;
 import usecase.common.Tuple;
 import usecase.common.provenance.SourceContributorLinkageCondition;
 
@@ -36,17 +35,5 @@ public final class GeoLifeMobilityContributorCondition {
                         "geolife-mobility-contributor-condition",
                         querySettings);
         CONDITION.initializeFromProvenanceOutputs(provenance.outputTuples());
-    }
-
-    public static boolean isContributor(Tuple tuple) {
-        return CONDITION.isContributor(tuple);
-    }
-
-    public static int contributorCount() {
-        return CONDITION.contributorCount();
-    }
-
-    public static Set<Long> contributorLinkageIds() {
-        return CONDITION.contributorLinkageIds();
     }
 }

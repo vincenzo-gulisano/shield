@@ -20,7 +20,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.*;
 
-// Class that translates a high-level QueryRepresentation (phenotype) into an executable Liebre query and
+// Class that translates an anonymization query graph (phenotype) into an executable Liebre query and
 // processes an input stream to produce a modified stream of events
 public class LiebreAnonymizationQueryFromGraph {
 
@@ -106,17 +106,6 @@ public class LiebreAnonymizationQueryFromGraph {
                     operators.put(m.getID(),
                             query.addOperator(new FlushableFlatMapOperator<>(m.getID(), m.createMapFunction())));
                 }
-                case mappers.QueryMapper.Fork f -> {
-                    operators.put(f.getID(), query.addRouterOperator(f.getID()));
-                    // operators.put(f.getID(),
-                    // query.addMapOperator(f.getID(), new MapFunction<Tuple, Tuple>() {
-                    // @Override
-                    // public Tuple apply(Tuple in) {
-                    // return in;
-                    // }
-
-                    // }));
-                }
                 case mappers.QueryMapper.ConditionalFork f -> {
                     operators.put(f.getID(), query.addOperator(f.createRouterOperator()));
                 }
@@ -125,23 +114,11 @@ public class LiebreAnonymizationQueryFromGraph {
                 }
                 case mappers.QueryMapper.Union u -> {
                     operators.put(u.getID(), query.addUnionOperator(u.getID()));
-                    // operators.put(u.getID(),
-                    // query.addMapOperator(u.getID(), new MapFunction<Tuple, Tuple>() {
-
-                    // @Override
-                    // public Tuple apply(Tuple in) {
-                    // return in;
-                    // }
-
-                    // }));
                 }
-                case
-
-                        mappers.QueryMapper.Source s -> {
+                case mappers.QueryMapper.Source s -> {
                     source = query.addBaseSource(s.getID(), sourceFunction);
                 }
-                case
-                        mappers.QueryMapper.Sink s -> {
+                case mappers.QueryMapper.Sink s -> {
                     sink = query.addBaseSink(s.getID(), sinkFunction);
                 }
                 default -> {
@@ -160,10 +137,6 @@ public class LiebreAnonymizationQueryFromGraph {
         // Now that operators are in place, we place connections. Single in - Single out
         // can be placed immediately, from fork and to union must be "gathered" and than
         // placed.
-        // Map<Operator<Tuple, Tuple>, List<Operator<Tuple, Tuple>>> unionSources = new
-        // HashMap<>();
-        // Map<Operator<Tuple, Tuple>, List<Operator<Tuple, Tuple>>> forkTargets = new
-        // HashMap<>();
         Map<OperatorRepresentation, List<Arc<OperatorRepresentation>>> conditionalForkArcs = new LinkedHashMap<>();
         for (Arc<OperatorRepresentation> arc : g.arcs()) {
             if (arc.source() instanceof mappers.QueryMapper.ConditionalFork
@@ -184,17 +157,6 @@ public class LiebreAnonymizationQueryFromGraph {
             connectArc(query, source, sink, operators, branchArcs.get(1));
         }
 
-        // // Connect unions to their sources
-        // for (Map.Entry<Operator<Tuple, Tuple>, List<Operator<Tuple, Tuple>>> entry :
-        // unionSources.entrySet()) {
-        // query.connect(entry.getValue(), entry.getKey());
-        // }
-
-        // // Connect forks to their targets
-        // for (Map.Entry<Operator<Tuple, Tuple>, List<Operator<Tuple, Tuple>>> entry :
-        // forkTargets.entrySet()) {
-        // query.connect(List.of(entry.getKey()), entry.getValue());
-        // }
         query.activate();
 
         long waitStartMillis = System.currentTimeMillis();
@@ -238,28 +200,6 @@ public class LiebreAnonymizationQueryFromGraph {
                 // Notice we use no backoff for the union!
                 query.connect(operators.get(arc.source().getID()), operators.get(arc.target().getID()), InactiveBackoff.INSTANCE);
             }
-
-            // // If the target is a union, we need to keep track of all the sources that
-            // need
-            // // to be connected to it, and connect them later, since union can have
-            // multiple
-            // // sources
-            // else if (arc.target() instanceof mappers.QueryMapper.Union) {
-            // unionSources.computeIfAbsent(operators.get(arc.target().getID()), k -> new
-            // ArrayList<>())
-            // .add(operators.get(arc.source().getID()));
-            // }
-
-            // // If the source is a fork, we need to keep track of all the targets that
-            // need
-            // // to be connected to it, and connect them later, since fork can have
-            // multiple
-            // // targets
-            // else if (arc.source() instanceof mappers.QueryMapper.Fork) {
-            // forkTargets.computeIfAbsent(operators.get(arc.source().getID()), k -> new
-            // ArrayList<>())
-            // .add(operators.get(arc.target().getID()));
-            // }
 
             // In the other cases, we can connect the source and target operator immediately
             else {

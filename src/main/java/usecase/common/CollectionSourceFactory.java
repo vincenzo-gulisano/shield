@@ -14,16 +14,7 @@ import java.util.Objects;
  */
 public final class CollectionSourceFactory {
 
-    private static final long DEFAULT_IDLE_SLEEP_MILLIS = 10L;
-
     private CollectionSourceFactory() {
-    }
-
-    /**
-     * Create a source backed by {@code list}, using the default idle sleep after completion.
-     */
-    public static <T> SourceFunction<T> fromList(List<T> list) {
-        return fromList(list, DEFAULT_IDLE_SLEEP_MILLIS);
     }
 
     /**
