@@ -16,6 +16,7 @@ import query.Query;
 import scheduling.basic.BasicLiebreScheduler;
 import stream.BackoffStreamFactory;
 import usecase.common.CollectionSourceFactory;
+import usecase.common.QueryTimeoutException;
 import usecase.common.Tuple;
 import usecase.common.flow.InstrumentedStreamFactory;
 import usecase.common.flow.StreamFlowInstrumentation;
@@ -175,7 +176,7 @@ public final class GeoLifeMobilityMainQuery {
         while (sinks.stream().anyMatch(Sink::isEnabled)) {
             if (System.currentTimeMillis() > deadlineMillis) {
                 query.deActivate();
-                throw new IllegalStateException(description + " did not finish within " + maxWaitMillis + " ms");
+                throw new QueryTimeoutException(description + " did not finish within " + maxWaitMillis + " ms");
             }
             try {
                 Thread.sleep(1L);

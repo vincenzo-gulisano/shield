@@ -87,4 +87,4 @@ python python/plot_performance_graph_metrics.py $base_folder/perf_lcl_flow_steps
 python python/plot_performance_graph_metrics.py $base_folder/perf_geolife_steps/index_enriched.csv -o $base_folder/perf_geolife_steps/geolife_performance_graph_metrics.pdf --selection max-throughput
 
 # All plots and their CSVs in one archive to copy back
-tar -czf plots.tar.gz $base_folder/*.pdf $base_folder/*.csv $base_folder/perf_*_steps/*.pdf $base_folder/perf_*_steps/*_performance_*.csv
+tar -czf $base_folder/plots.tar.gz $base_folder/*.pdf $base_folder/*.csv $base_folder/perf_*_steps/*.pdf $base_folder/perf_*_steps/*_performance_*.csv

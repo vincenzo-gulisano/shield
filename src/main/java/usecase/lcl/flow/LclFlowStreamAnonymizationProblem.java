@@ -17,7 +17,10 @@ import metrics.privacy.KAnonymityPrivacyCardinality;
 import metrics.privacy.LinkageAttackPrivacy;
 import problem.utils.PrivacyMetricChoice;
 import query.LiebreAnonymizationQueryFromGraph;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import query.LiebreContext;
+import usecase.common.QueryTimeoutException;
 import usecase.common.Tuple;
 import usecase.common.TupleMatchingScore;
 import usecase.common.flow.StreamFlowSnapshotSimilarity;
@@ -40,7 +43,9 @@ public class LclFlowStreamAnonymizationProblem implements
             Map.entry("f10", FieldType.DISCRETE_NUMERIC),
             Map.entry("f11", FieldType.DISCRETE_NUMERIC));
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(LclFlowStreamAnonymizationProblem.class);
     private static final AtomicLong QUERY_COUNTER = new AtomicLong(0L);
+    private static final AtomicLong TIMEOUT_COUNTER = new AtomicLong(0L);
     private static final SequencedMap<String, Comparator<Double>> OBJECTIVES = new TreeMap<>(
             Map.ofEntries(
                     Map.entry("privacy", ((Comparator<Double>) Double::compareTo).reversed()),
@@ -122,6 +127,14 @@ public class LclFlowStreamAnonymizationProblem implements
                         TupleMatchingScore.groupByTimestampAndKey(baselineOutcome.outputTuples()),
                         TupleMatchingScore.groupByTimestampAndKey(modifiedOutcome.outputTuples()),
                         semanticsF1Threshold));
+                return qualities;
+            } catch (QueryTimeoutException e) {
+                // A target query that does not finish in time gets the worst scores, so the run continues.
+                LOGGER.warn("TIMEOUT {}: {}; scored 0 on all objectives ({} timeouts out of {} queries so far)",
+                        queryId, e.getMessage(), TIMEOUT_COUNTER.incrementAndGet(), QUERY_COUNTER.get());
+                qualities.put("privacy", 0.0);
+                qualities.put("semantics", 0.0);
+                qualities.put("fidelity", 0.0);
                 return qualities;
             } catch (Exception e) {
                 throw new RuntimeException(
