@@ -338,7 +338,7 @@ public final class LclFlowAllFieldsMainQuery {
                     45,
                     10,
                     10_000,
-                    120_000L,
+                    600_000L,
                     null,
                     null);
         }
