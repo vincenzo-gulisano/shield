@@ -13,8 +13,8 @@ import java.util.StringJoiner;
  * Generates a BNF grammar that exposes only operators compatible with field semantic types.
  *
  * <p>This class is intentionally independent from {@code QueryMapper}. Its job is only to produce
- * a grammar shape for typed operators, for example {@code <map_noise_nominal>} and
- * {@code <map_noise_continuous_numeric>}. The mapper can later decide how those new typed nodes
+ * a grammar shape for typed operators, for example {@code <noise_nominal>} and
+ * {@code <noise_continuous_numeric>}. The mapper can later decide how those new typed nodes
  * should be converted into executable operators.
  */
 public final class TypedGrammarGenerator {
@@ -27,13 +27,13 @@ public final class TypedGrammarGenerator {
      */
     public enum PipelineMode {
         /**
-         * Legacy shape: every operator can appear anywhere in {@code <pipeline>}.
+         * Legacy shape: every operator can appear anywhere in {@code <query>}.
          */
         FLAT,
 
         /**
-         * Split shape: timestamp-sensitive operators can appear only in {@code <sorted_pipeline>}.
-         * After a fork rejoins, continuation uses {@code <unsorted_pipeline>}.
+         * Split shape: timestamp-sensitive operators can appear only in {@code <sorted>}.
+         * After a fork rejoins, continuation uses {@code <unsorted>}.
          */
         TIMESTAMP_AWARE
     }
@@ -60,19 +60,17 @@ public final class TypedGrammarGenerator {
      * @param pipelineMode whether to generate a legacy flat pipeline or a timestamp-aware pipeline
      * @param operatorOrdering ordering policy for generated operator alternatives
      * @param useSortedOperatorWrappers whether timestamp-aware grammars should define
-     *     {@code <sorted_operator>} and {@code <unsorted_operator>} wrapper rules
-     * @param forceContributorRoot whether to force a provenance/contributor fork at the root
-     * @param includeQueryConditionOperators whether to include provenance-condition filter/fork
+     *     {@code <sorted_op>} and {@code <unsorted_op>} wrapper rules
+     * @param forceProvenanceForkRoot whether to force a Provenance fork at the root
+     * @param includeProvenanceOperators whether to include Provenance filter and Provenance fork
      *     operators
-     * @param includeMapDuplicate whether to include {@code MapDuplicate}
-     * @param includeNoiseOperators whether to include plain {@code MapNoise} operators
-     * @param includeRirOperators whether to include plain randomized-in-range/response operators
-     * @param includeAggregateOperators whether to include {@code MapAggregate} for numeric fields
-     * @param includeTimestampPairwiseSwap whether to include plain timestamp-pairwise swaps
-     * @param includeTimestampGroupShuffle whether to include plain timestamp-group shuffles
-     * @param includeConditionPreservingOperators whether to include provenance-preserving
-     *     noise/randomization operators
-     * @param includeConditionTimestampOperators whether to include provenance-conditioned
+     * @param includeDuplication whether to include {@code Duplication}
+     * @param includeNoiseOperators whether to include {@code Noise} operators
+     * @param includeRandomReplacementOperators whether to include Random replacement operators
+     * @param includeMovingAggregateOperators whether to include {@code MovingAggregate} for numeric fields
+     * @param includePairwiseSwap whether to include Pairwise swap operators
+     * @param includeGroupShuffle whether to include Group shuffle operators
+     * @param includeProvenanceOrderOperators whether to include provenance-conditioned
      *     timestamp-sensitive swaps/shuffles
      * @param minWindow minimum generated aggregate window size
      * @param maxWindow maximum generated aggregate window size
@@ -88,16 +86,15 @@ public final class TypedGrammarGenerator {
             PipelineMode pipelineMode,
             OperatorOrdering operatorOrdering,
             boolean useSortedOperatorWrappers,
-            boolean forceContributorRoot,
-            boolean includeQueryConditionOperators,
-            boolean includeMapDuplicate,
+            boolean forceProvenanceForkRoot,
+            boolean includeProvenanceOperators,
+            boolean includeDuplication,
             boolean includeNoiseOperators,
-            boolean includeRirOperators,
-            boolean includeAggregateOperators,
-            boolean includeTimestampPairwiseSwap,
-            boolean includeTimestampGroupShuffle,
-            boolean includeConditionPreservingOperators,
-            boolean includeConditionTimestampOperators,
+            boolean includeRandomReplacementOperators,
+            boolean includeMovingAggregateOperators,
+            boolean includePairwiseSwap,
+            boolean includeGroupShuffle,
+            boolean includeProvenanceOrderOperators,
             int minWindow,
             int maxWindow,
             List<String> probabilities,
@@ -111,8 +108,8 @@ public final class TypedGrammarGenerator {
             if (useSortedOperatorWrappers && pipelineMode != PipelineMode.TIMESTAMP_AWARE) {
                 throw new IllegalArgumentException("Sorted operator wrappers require TIMESTAMP_AWARE pipeline mode");
             }
-            if (forceContributorRoot && pipelineMode != PipelineMode.TIMESTAMP_AWARE) {
-                throw new IllegalArgumentException("Contributor root grammars require TIMESTAMP_AWARE pipeline mode");
+            if (forceProvenanceForkRoot && pipelineMode != PipelineMode.TIMESTAMP_AWARE) {
+                throw new IllegalArgumentException("Provenance fork root grammars require TIMESTAMP_AWARE pipeline mode");
             }
             if (minWindow > maxWindow) {
                 throw new IllegalArgumentException("minWindow cannot be greater than maxWindow");
@@ -124,7 +121,7 @@ public final class TypedGrammarGenerator {
         }
 
         /**
-         * Default operator set with timestamp-sensitive operators protected from post-union
+         * Default operator set with timestamp-sensitive operators protected from post-merge
          * placement.
          */
         public static Options timestampAwareDefaults() {
@@ -142,7 +139,6 @@ public final class TypedGrammarGenerator {
                     true,
                     true,
                     false,
-                    false,
                     3,
                     10,
                     List.of("0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"),
@@ -152,10 +148,9 @@ public final class TypedGrammarGenerator {
         }
 
         /**
-         * Query/provenance-aware timestamp-aware grammar with both plain and
-         * condition-preserving operators enabled.
+         * Timestamp-aware grammar with all operators, including the provenance-based ones.
          */
-        public static Options queryConditionAwareAllOperatorsDefaults() {
+        public static Options provenanceAwareDefaults() {
             return new Options(
                     true,
                     PipelineMode.TIMESTAMP_AWARE,
@@ -170,7 +165,6 @@ public final class TypedGrammarGenerator {
                     true,
                     true,
                     true,
-                    true,
                     3,
                     10,
                     List.of("0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"),
@@ -179,22 +173,21 @@ public final class TypedGrammarGenerator {
                     List.of("ucr", "dcr"));
         }
 
-        public Options withContributorRoot(boolean forceContributorRoot) {
+        public Options withProvenanceForkRoot(boolean forceProvenanceForkRoot) {
             return new Options(
                     includeConditionalForks,
                     pipelineMode,
                     operatorOrdering,
                     useSortedOperatorWrappers,
-                    forceContributorRoot,
-                    includeQueryConditionOperators,
-                    includeMapDuplicate,
+                    forceProvenanceForkRoot,
+                    includeProvenanceOperators,
+                    includeDuplication,
                     includeNoiseOperators,
-                    includeRirOperators,
-                    includeAggregateOperators,
-                    includeTimestampPairwiseSwap,
-                    includeTimestampGroupShuffle,
-                    includeConditionPreservingOperators,
-                    includeConditionTimestampOperators,
+                    includeRandomReplacementOperators,
+                    includeMovingAggregateOperators,
+                    includePairwiseSwap,
+                    includeGroupShuffle,
+                    includeProvenanceOrderOperators,
                     minWindow,
                     maxWindow,
                     probabilities,
@@ -209,16 +202,15 @@ public final class TypedGrammarGenerator {
                     pipelineMode,
                     operatorOrdering,
                     useSortedOperatorWrappers,
-                    forceContributorRoot,
-                    includeQueryConditionOperators,
-                    includeMapDuplicate,
+                    forceProvenanceForkRoot,
+                    includeProvenanceOperators,
+                    includeDuplication,
                     includeNoiseOperators,
-                    includeRirOperators,
-                    includeAggregateOperators,
-                    includeTimestampPairwiseSwap,
-                    includeTimestampGroupShuffle,
-                    includeConditionPreservingOperators,
-                    includeConditionTimestampOperators,
+                    includeRandomReplacementOperators,
+                    includeMovingAggregateOperators,
+                    includePairwiseSwap,
+                    includeGroupShuffle,
+                    includeProvenanceOrderOperators,
                     minWindow,
                     maxWindow,
                     probabilities,
@@ -227,8 +219,8 @@ public final class TypedGrammarGenerator {
                     nominalFallbackValues);
         }
 
-        public Options withContributorRoot() {
-            return withContributorRoot(true);
+        public Options withProvenanceForkRoot() {
+            return withProvenanceForkRoot(true);
         }
     }
 
@@ -305,92 +297,80 @@ public final class TypedGrammarGenerator {
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
             ordinaryOperators.add("<filter_nominal>");
         }
-        if (options.includeQueryConditionOperators()) {
-            ordinaryOperators.add("<filter_query_condition>");
+        if (options.includeProvenanceOperators()) {
+            ordinaryOperators.add("<provenance_filter>");
         }
-        if (options.includeMapDuplicate()) {
-            ordinaryOperators.add("<map_duplicate>");
+        if (options.includeDuplication()) {
+            ordinaryOperators.add("<duplication>");
         }
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
             if (options.includeNoiseOperators()) {
-                ordinaryOperators.add("<map_noise_nominal>");
+                ordinaryOperators.add("<noise_nominal>");
             }
-            if (options.includeRirOperators()) {
-                ordinaryOperators.add("<map_rir_nominal>");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                ordinaryOperators.add("<map_condition_preserving_noise_nominal>");
-                ordinaryOperators.add("<map_condition_preserving_rir_nominal>");
+            if (options.includeRandomReplacementOperators()) {
+                ordinaryOperators.add("<random_replacement_nominal>");
             }
             addTimestampSensitiveOperator(timestampOperatorTarget(ordinaryOperators, timestampSensitiveOperators, options),
                     options,
-                    "<map_timestamp_pairwise_swap_nominal>",
-                    "<map_timestamp_group_shuffle_nominal>",
-                    "<map_condition_pairwise_swap_nominal>",
-                    "<map_condition_partition_shuffle_nominal>");
+                    "<pairwise_swap_nominal>",
+                    "<group_shuffle_nominal>",
+                    "<provenance_pairwise_swap_nominal>",
+                    "<provenance_group_shuffle_nominal>");
         }
         if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
             if (options.includeNoiseOperators()) {
-                ordinaryOperators.add("<map_noise_discrete_numeric>");
+                ordinaryOperators.add("<noise_discrete_numeric>");
             }
-            if (options.includeRirOperators()) {
-                ordinaryOperators.add("<map_rir_discrete_numeric>");
+            if (options.includeRandomReplacementOperators()) {
+                ordinaryOperators.add("<random_replacement_discrete_numeric>");
             }
-            if (options.includeAggregateOperators()) {
-                ordinaryOperators.add("<map_aggregate_discrete_numeric>");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                ordinaryOperators.add("<map_condition_preserving_noise_discrete_numeric>");
-                ordinaryOperators.add("<map_condition_preserving_rir_discrete_numeric>");
+            if (options.includeMovingAggregateOperators()) {
+                ordinaryOperators.add("<moving_aggregate_discrete_numeric>");
             }
             addTimestampSensitiveOperator(timestampOperatorTarget(ordinaryOperators, timestampSensitiveOperators, options),
                     options,
-                    "<map_timestamp_pairwise_swap_discrete_numeric>",
-                    "<map_timestamp_group_shuffle_discrete_numeric>",
-                    "<map_condition_pairwise_swap_discrete_numeric>",
-                    "<map_condition_partition_shuffle_discrete_numeric>");
+                    "<pairwise_swap_discrete_numeric>",
+                    "<group_shuffle_discrete_numeric>",
+                    "<provenance_pairwise_swap_discrete_numeric>",
+                    "<provenance_group_shuffle_discrete_numeric>");
         }
         if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
             if (options.includeNoiseOperators()) {
-                ordinaryOperators.add("<map_noise_continuous_numeric>");
+                ordinaryOperators.add("<noise_continuous_numeric>");
             }
-            if (options.includeRirOperators()) {
-                ordinaryOperators.add("<map_rir_continuous_numeric>");
+            if (options.includeRandomReplacementOperators()) {
+                ordinaryOperators.add("<random_replacement_continuous_numeric>");
             }
-            if (options.includeAggregateOperators()) {
-                ordinaryOperators.add("<map_aggregate_continuous_numeric>");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                ordinaryOperators.add("<map_condition_preserving_noise_continuous_numeric>");
-                ordinaryOperators.add("<map_condition_preserving_rir_continuous_numeric>");
+            if (options.includeMovingAggregateOperators()) {
+                ordinaryOperators.add("<moving_aggregate_continuous_numeric>");
             }
             addTimestampSensitiveOperator(timestampOperatorTarget(ordinaryOperators, timestampSensitiveOperators, options),
                     options,
-                    "<map_timestamp_pairwise_swap_continuous_numeric>",
-                    "<map_timestamp_group_shuffle_continuous_numeric>",
-                    "<map_condition_pairwise_swap_continuous_numeric>",
-                    "<map_condition_partition_shuffle_continuous_numeric>");
+                    "<pairwise_swap_continuous_numeric>",
+                    "<group_shuffle_continuous_numeric>",
+                    "<provenance_pairwise_swap_continuous_numeric>",
+                    "<provenance_group_shuffle_continuous_numeric>");
         }
         if (options.includeConditionalForks()) {
             if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
-                flatForks.add("<fork_discrete_numeric>");
-                sortedForks.add("<fork_discrete_numeric_sorted>");
-                unsortedForks.add("<fork_discrete_numeric_unsorted>");
+                flatForks.add("<conditional_fork_discrete_numeric>");
+                sortedForks.add("<conditional_fork_discrete_numeric_sorted>");
+                unsortedForks.add("<conditional_fork_discrete_numeric_unsorted>");
             }
             if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
-                flatForks.add("<fork_continuous_numeric>");
-                sortedForks.add("<fork_continuous_numeric_sorted>");
-                unsortedForks.add("<fork_continuous_numeric_unsorted>");
+                flatForks.add("<conditional_fork_continuous_numeric>");
+                sortedForks.add("<conditional_fork_continuous_numeric_sorted>");
+                unsortedForks.add("<conditional_fork_continuous_numeric_unsorted>");
             }
             if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
-                flatForks.add("<fork_nominal>");
-                sortedForks.add("<fork_nominal_sorted>");
-                unsortedForks.add("<fork_nominal_unsorted>");
+                flatForks.add("<conditional_fork_nominal>");
+                sortedForks.add("<conditional_fork_nominal_sorted>");
+                unsortedForks.add("<conditional_fork_nominal_unsorted>");
             }
         }
-        if (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeQueryConditionOperators()) {
-            sortedForks.add("<query_condition_fork_sorted>");
-            unsortedForks.add("<query_condition_fork_unsorted>");
+        if (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeProvenanceOperators()) {
+            sortedForks.add("<provenance_fork_sorted>");
+            unsortedForks.add("<provenance_fork_unsorted>");
         }
         return new OperatorRuleSet(
                 List.copyOf(ordinaryOperators),
@@ -425,61 +405,51 @@ public final class TypedGrammarGenerator {
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
             ordinaryOperators.add("<filter_nominal>");
         }
-        if (options.includeQueryConditionOperators()) {
-            ordinaryOperators.add("<filter_query_condition>");
+        if (options.includeProvenanceOperators()) {
+            ordinaryOperators.add("<provenance_filter>");
         }
-        if (options.includeMapDuplicate()) {
-            ordinaryOperators.add("<map_duplicate>");
+        if (options.includeDuplication()) {
+            ordinaryOperators.add("<duplication>");
         }
         if (options.includeNoiseOperators()) {
             addByType(ordinaryOperators, fieldsByType,
-                    "<map_noise_nominal>",
-                    "<map_noise_discrete_numeric>",
-                    "<map_noise_continuous_numeric>");
+                    "<noise_nominal>",
+                    "<noise_discrete_numeric>",
+                    "<noise_continuous_numeric>");
         }
-        if (options.includeRirOperators()) {
+        if (options.includeRandomReplacementOperators()) {
             addByType(ordinaryOperators, fieldsByType,
-                    "<map_rir_nominal>",
-                    "<map_rir_discrete_numeric>",
-                    "<map_rir_continuous_numeric>");
+                    "<random_replacement_nominal>",
+                    "<random_replacement_discrete_numeric>",
+                    "<random_replacement_continuous_numeric>");
         }
-        if (options.includeAggregateOperators()) {
+        if (options.includeMovingAggregateOperators()) {
             addNumericByType(ordinaryOperators, fieldsByType,
-                    "<map_aggregate_discrete_numeric>",
-                    "<map_aggregate_continuous_numeric>");
-        }
-        if (options.includeConditionPreservingOperators()) {
-            addByType(ordinaryOperators, fieldsByType,
-                    "<map_condition_preserving_noise_nominal>",
-                    "<map_condition_preserving_noise_discrete_numeric>",
-                    "<map_condition_preserving_noise_continuous_numeric>");
-            addByType(ordinaryOperators, fieldsByType,
-                    "<map_condition_preserving_rir_nominal>",
-                    "<map_condition_preserving_rir_discrete_numeric>",
-                    "<map_condition_preserving_rir_continuous_numeric>");
+                    "<moving_aggregate_discrete_numeric>",
+                    "<moving_aggregate_continuous_numeric>");
         }
 
-        if (options.includeTimestampPairwiseSwap()) {
+        if (options.includePairwiseSwap()) {
             addByType(timestampSensitiveOperators, fieldsByType,
-                    "<map_timestamp_pairwise_swap_nominal>",
-                    "<map_timestamp_pairwise_swap_discrete_numeric>",
-                    "<map_timestamp_pairwise_swap_continuous_numeric>");
+                    "<pairwise_swap_nominal>",
+                    "<pairwise_swap_discrete_numeric>",
+                    "<pairwise_swap_continuous_numeric>");
         }
-        if (options.includeTimestampGroupShuffle()) {
+        if (options.includeGroupShuffle()) {
             addByType(timestampSensitiveOperators, fieldsByType,
-                    "<map_timestamp_group_shuffle_nominal>",
-                    "<map_timestamp_group_shuffle_discrete_numeric>",
-                    "<map_timestamp_group_shuffle_continuous_numeric>");
+                    "<group_shuffle_nominal>",
+                    "<group_shuffle_discrete_numeric>",
+                    "<group_shuffle_continuous_numeric>");
         }
-        if (options.includeConditionTimestampOperators()) {
+        if (options.includeProvenanceOrderOperators()) {
             addByType(timestampSensitiveOperators, fieldsByType,
-                    "<map_condition_pairwise_swap_nominal>",
-                    "<map_condition_pairwise_swap_discrete_numeric>",
-                    "<map_condition_pairwise_swap_continuous_numeric>");
+                    "<provenance_pairwise_swap_nominal>",
+                    "<provenance_pairwise_swap_discrete_numeric>",
+                    "<provenance_pairwise_swap_continuous_numeric>");
             addByType(timestampSensitiveOperators, fieldsByType,
-                    "<map_condition_partition_shuffle_nominal>",
-                    "<map_condition_partition_shuffle_discrete_numeric>",
-                    "<map_condition_partition_shuffle_continuous_numeric>");
+                    "<provenance_group_shuffle_nominal>",
+                    "<provenance_group_shuffle_discrete_numeric>",
+                    "<provenance_group_shuffle_continuous_numeric>");
         }
 
         addForkRules(fieldsByType, options, flatForks, sortedForks, unsortedForks);
@@ -524,24 +494,24 @@ public final class TypedGrammarGenerator {
             List<String> unsortedForks) {
         if (options.includeConditionalForks()) {
             if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
-                flatForks.add("<fork_discrete_numeric>");
-                sortedForks.add("<fork_discrete_numeric_sorted>");
-                unsortedForks.add("<fork_discrete_numeric_unsorted>");
+                flatForks.add("<conditional_fork_discrete_numeric>");
+                sortedForks.add("<conditional_fork_discrete_numeric_sorted>");
+                unsortedForks.add("<conditional_fork_discrete_numeric_unsorted>");
             }
             if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
-                flatForks.add("<fork_continuous_numeric>");
-                sortedForks.add("<fork_continuous_numeric_sorted>");
-                unsortedForks.add("<fork_continuous_numeric_unsorted>");
+                flatForks.add("<conditional_fork_continuous_numeric>");
+                sortedForks.add("<conditional_fork_continuous_numeric_sorted>");
+                unsortedForks.add("<conditional_fork_continuous_numeric_unsorted>");
             }
             if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
-                flatForks.add("<fork_nominal>");
-                sortedForks.add("<fork_nominal_sorted>");
-                unsortedForks.add("<fork_nominal_unsorted>");
+                flatForks.add("<conditional_fork_nominal>");
+                sortedForks.add("<conditional_fork_nominal_sorted>");
+                unsortedForks.add("<conditional_fork_nominal_unsorted>");
             }
         }
-        if (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeQueryConditionOperators()) {
-            sortedForks.add("<query_condition_fork_sorted>");
-            unsortedForks.add("<query_condition_fork_unsorted>");
+        if (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeProvenanceOperators()) {
+            sortedForks.add("<provenance_fork_sorted>");
+            unsortedForks.add("<provenance_fork_unsorted>");
         }
     }
 
@@ -552,13 +522,13 @@ public final class TypedGrammarGenerator {
             String groupShuffle,
             String conditionPairwiseSwap,
             String conditionGroupShuffle) {
-        if (options.includeTimestampPairwiseSwap()) {
+        if (options.includePairwiseSwap()) {
             timestampSensitiveOperators.add(pairwiseSwap);
         }
-        if (options.includeTimestampGroupShuffle()) {
+        if (options.includeGroupShuffle()) {
             timestampSensitiveOperators.add(groupShuffle);
         }
-        if (options.includeConditionTimestampOperators()) {
+        if (options.includeProvenanceOrderOperators()) {
             timestampSensitiveOperators.add(conditionPairwiseSwap);
             timestampSensitiveOperators.add(conditionGroupShuffle);
         }
@@ -573,8 +543,8 @@ public final class TypedGrammarGenerator {
             if (flatOperators.isEmpty()) {
                 throw new IllegalArgumentException("Flat pipeline mode requires at least one generated operator");
             }
-            grammar.append("<pipeline> ::= <operator> | <operator> <pipeline>\n");
-            grammar.append("<operator> ::= ").append(joinAlternatives(flatOperators)).append("\n");
+            grammar.append("<query> ::= <op> | <op> <query>\n");
+            grammar.append("<op> ::= ").append(joinAlternatives(flatOperators)).append("\n");
             return;
         }
 
@@ -583,18 +553,18 @@ public final class TypedGrammarGenerator {
                     "Timestamp-aware fork grammars require at least one ordinary operator for unsorted continuations");
         }
 
-        if (options.forceContributorRoot()) {
-            grammar.append("<pipeline> ::= <contributor_root>\n");
-            grammar.append("<contributor_root> ::= <sorted_pipeline> <sorted_pipeline>\n");
+        if (options.forceProvenanceForkRoot()) {
+            grammar.append("<query> ::= <provenance_fork_root>\n");
+            grammar.append("<provenance_fork_root> ::= <sorted> <sorted>\n");
         } else {
-            grammar.append("<pipeline> ::= <sorted_pipeline>\n");
+            grammar.append("<query> ::= <sorted>\n");
         }
         if (options.useSortedOperatorWrappers()) {
             appendTimestampAwarePipelineRule(
                     grammar,
-                    "<sorted_pipeline>",
-                    "<sorted_pipeline>",
-                    "<unsorted_pipeline>",
+                    "<sorted>",
+                    "<sorted>",
+                    "<unsorted>",
                     operatorRules.ordinaryOperators(),
                     operatorRules.timestampSensitiveOperators(),
                     operatorRules.sortedForks(),
@@ -602,22 +572,22 @@ public final class TypedGrammarGenerator {
             if (!operatorRules.sortedForks().isEmpty()) {
                 appendTimestampAwarePipelineRule(
                         grammar,
-                        "<unsorted_pipeline>",
-                        "<unsorted_pipeline>",
-                        "<unsorted_pipeline>",
+                        "<unsorted>",
+                        "<unsorted>",
+                        "<unsorted>",
                         operatorRules.ordinaryOperators(),
                         List.of(),
                         operatorRules.unsortedForks(),
                         true);
             }
-            grammar.append("<sorted_operator> ::= <ordinary_operator>");
+            grammar.append("<sorted_op> ::= <op>");
             if (!operatorRules.timestampSensitiveOperators().isEmpty()) {
-                grammar.append(" | <timestamp_sensitive_operator>");
+                grammar.append(" | <order_op>");
             }
             grammar.append("\n");
-            grammar.append("<unsorted_operator> ::= <ordinary_operator>\n");
-            appendOperatorWrapperDefinition(grammar, "<ordinary_operator>", operatorRules.ordinaryOperators());
-            appendOperatorWrapperDefinition(grammar, "<timestamp_sensitive_operator>",
+            grammar.append("<unsorted_op> ::= <op>\n");
+            appendOperatorWrapperDefinition(grammar, "<op>", operatorRules.ordinaryOperators());
+            appendOperatorWrapperDefinition(grammar, "<order_op>",
                     operatorRules.timestampSensitiveOperators());
             appendOperatorWrapperDefinition(grammar, "<sorted_fork>", operatorRules.sortedForks());
             appendOperatorWrapperDefinition(grammar, "<unsorted_fork>", operatorRules.unsortedForks());
@@ -625,9 +595,9 @@ public final class TypedGrammarGenerator {
         }
         appendTimestampAwarePipelineRule(
                 grammar,
-                "<sorted_pipeline>",
-                "<sorted_pipeline>",
-                "<unsorted_pipeline>",
+                "<sorted>",
+                "<sorted>",
+                "<unsorted>",
                 operatorRules.ordinaryOperators(),
                 operatorRules.timestampSensitiveOperators(),
                 operatorRules.sortedForks(),
@@ -635,16 +605,16 @@ public final class TypedGrammarGenerator {
         if (!operatorRules.sortedForks().isEmpty()) {
             appendTimestampAwarePipelineRule(
                     grammar,
-                    "<unsorted_pipeline>",
-                    "<unsorted_pipeline>",
-                    "<unsorted_pipeline>",
+                    "<unsorted>",
+                    "<unsorted>",
+                    "<unsorted>",
                     operatorRules.ordinaryOperators(),
                     List.of(),
                     operatorRules.unsortedForks(),
                     false);
         }
-        appendOperatorWrapperDefinition(grammar, "<ordinary_operator>", operatorRules.ordinaryOperators());
-        appendOperatorWrapperDefinition(grammar, "<timestamp_sensitive_operator>",
+        appendOperatorWrapperDefinition(grammar, "<op>", operatorRules.ordinaryOperators());
+        appendOperatorWrapperDefinition(grammar, "<order_op>",
                 operatorRules.timestampSensitiveOperators());
         appendOperatorWrapperDefinition(grammar, "<sorted_fork>", operatorRules.sortedForks());
         appendOperatorWrapperDefinition(grammar, "<unsorted_fork>", operatorRules.unsortedForks());
@@ -661,24 +631,24 @@ public final class TypedGrammarGenerator {
             boolean useSortedOperatorWrappers) {
         List<String> alternatives = new ArrayList<>();
         if (useSortedOperatorWrappers) {
-            String operatorRule = ruleName.equals("<sorted_pipeline>") ? "<sorted_operator>" : "<unsorted_operator>";
+            String operatorRule = ruleName.equals("<sorted>") ? "<sorted_op>" : "<unsorted_op>";
             if (!ordinaryOperators.isEmpty() || !timestampSensitiveOperators.isEmpty()) {
                 alternatives.add(operatorRule);
                 alternatives.add(operatorRule + " " + nextPipelineRule);
             }
         } else {
             if (!ordinaryOperators.isEmpty()) {
-                alternatives.add("<ordinary_operator>");
-                alternatives.add("<ordinary_operator> " + nextPipelineRule);
+                alternatives.add("<op>");
+                alternatives.add("<op> " + nextPipelineRule);
             }
             if (!timestampSensitiveOperators.isEmpty()) {
-                alternatives.add("<timestamp_sensitive_operator>");
-                alternatives.add("<timestamp_sensitive_operator> " + nextPipelineRule);
+                alternatives.add("<order_op>");
+                alternatives.add("<order_op> " + nextPipelineRule);
             }
         }
         if (!forkOperators.isEmpty()) {
-            alternatives.add(ruleName.equals("<sorted_pipeline>") ? "<sorted_fork>" : "<unsorted_fork>");
-            alternatives.add((ruleName.equals("<sorted_pipeline>") ? "<sorted_fork>" : "<unsorted_fork>")
+            alternatives.add(ruleName.equals("<sorted>") ? "<sorted_fork>" : "<unsorted_fork>");
+            alternatives.add((ruleName.equals("<sorted>") ? "<sorted_fork>" : "<unsorted_fork>")
                     + " " + forkContinuationRule);
         }
         if (alternatives.isEmpty()) {
@@ -716,85 +686,73 @@ public final class TypedGrammarGenerator {
                     .append("\n");
         }
 
-        if (options.includeQueryConditionOperators()) {
-            grammar.append("<filter_query_condition> ::= <condition_keep>\n");
+        if (options.includeProvenanceOperators()) {
+            grammar.append("<provenance_filter> ::= <condition_keep>\n");
         }
 
-        if (options.includeMapDuplicate()) {
-            grammar.append("<map_duplicate> ::= <probability>\n");
+        if (options.includeDuplication()) {
+            grammar.append("<duplication> ::= <probability>\n");
         }
 
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
             if (options.includeNoiseOperators()) {
-                grammar.append("<map_noise_nominal> ::= <nominal_attribute> <probability>\n");
+                grammar.append("<noise_nominal> ::= <nominal_attribute> <probability>\n");
             }
-            if (options.includeRirOperators()) {
-                grammar.append("<map_rir_nominal> ::= <nominal_attribute>\n");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                grammar.append("<map_condition_preserving_noise_nominal> ::= <nominal_attribute> <probability>\n");
-                grammar.append("<map_condition_preserving_rir_nominal> ::= <nominal_attribute>\n");
+            if (options.includeRandomReplacementOperators()) {
+                grammar.append("<random_replacement_nominal> ::= <nominal_attribute>\n");
             }
             appendTimestampSensitiveDefinitions(
                     grammar,
                     options,
                     "<nominal_attribute>",
-                    "<map_timestamp_pairwise_swap_nominal>",
-                    "<map_timestamp_group_shuffle_nominal>",
-                    "<map_condition_pairwise_swap_nominal>",
-                    "<map_condition_partition_shuffle_nominal>");
+                    "<pairwise_swap_nominal>",
+                    "<group_shuffle_nominal>",
+                    "<provenance_pairwise_swap_nominal>",
+                    "<provenance_group_shuffle_nominal>");
         }
         if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
             if (options.includeNoiseOperators()) {
-                grammar.append("<map_noise_discrete_numeric> ::= <discrete_numeric_attribute> <percentage>\n");
+                grammar.append("<noise_discrete_numeric> ::= <discrete_numeric_attribute> <percentage>\n");
             }
-            if (options.includeRirOperators()) {
-                grammar.append("<map_rir_discrete_numeric> ::= <discrete_numeric_attribute>\n");
+            if (options.includeRandomReplacementOperators()) {
+                grammar.append("<random_replacement_discrete_numeric> ::= <discrete_numeric_attribute>\n");
             }
-            if (options.includeAggregateOperators()) {
-                grammar.append("<map_aggregate_discrete_numeric> ::= <discrete_numeric_attribute> <numeric_agg_fun> <window_size>\n");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                grammar.append("<map_condition_preserving_noise_discrete_numeric> ::= <discrete_numeric_attribute> <percentage>\n");
-                grammar.append("<map_condition_preserving_rir_discrete_numeric> ::= <discrete_numeric_attribute>\n");
+            if (options.includeMovingAggregateOperators()) {
+                grammar.append("<moving_aggregate_discrete_numeric> ::= <discrete_numeric_attribute> <numeric_agg_fun> <window_size>\n");
             }
             appendTimestampSensitiveDefinitions(
                     grammar,
                     options,
                     "<discrete_numeric_attribute>",
-                    "<map_timestamp_pairwise_swap_discrete_numeric>",
-                    "<map_timestamp_group_shuffle_discrete_numeric>",
-                    "<map_condition_pairwise_swap_discrete_numeric>",
-                    "<map_condition_partition_shuffle_discrete_numeric>");
+                    "<pairwise_swap_discrete_numeric>",
+                    "<group_shuffle_discrete_numeric>",
+                    "<provenance_pairwise_swap_discrete_numeric>",
+                    "<provenance_group_shuffle_discrete_numeric>");
         }
         if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
             if (options.includeNoiseOperators()) {
-                grammar.append("<map_noise_continuous_numeric> ::= <continuous_numeric_attribute> <percentage>\n");
+                grammar.append("<noise_continuous_numeric> ::= <continuous_numeric_attribute> <percentage>\n");
             }
-            if (options.includeRirOperators()) {
-                grammar.append("<map_rir_continuous_numeric> ::= <continuous_numeric_attribute>\n");
+            if (options.includeRandomReplacementOperators()) {
+                grammar.append("<random_replacement_continuous_numeric> ::= <continuous_numeric_attribute>\n");
             }
-            if (options.includeAggregateOperators()) {
-                grammar.append("<map_aggregate_continuous_numeric> ::= <continuous_numeric_attribute> <numeric_agg_fun> <window_size>\n");
-            }
-            if (options.includeConditionPreservingOperators()) {
-                grammar.append("<map_condition_preserving_noise_continuous_numeric> ::= <continuous_numeric_attribute> <percentage>\n");
-                grammar.append("<map_condition_preserving_rir_continuous_numeric> ::= <continuous_numeric_attribute>\n");
+            if (options.includeMovingAggregateOperators()) {
+                grammar.append("<moving_aggregate_continuous_numeric> ::= <continuous_numeric_attribute> <numeric_agg_fun> <window_size>\n");
             }
             appendTimestampSensitiveDefinitions(
                     grammar,
                     options,
                     "<continuous_numeric_attribute>",
-                    "<map_timestamp_pairwise_swap_continuous_numeric>",
-                    "<map_timestamp_group_shuffle_continuous_numeric>",
-                    "<map_condition_pairwise_swap_continuous_numeric>",
-                    "<map_condition_partition_shuffle_continuous_numeric>");
+                    "<pairwise_swap_continuous_numeric>",
+                    "<group_shuffle_continuous_numeric>",
+                    "<provenance_pairwise_swap_continuous_numeric>",
+                    "<provenance_group_shuffle_continuous_numeric>");
         }
         if (options.includeConditionalForks()
-                || (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeQueryConditionOperators())) {
+                || (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeProvenanceOperators())) {
             appendForkDefinitions(grammar, fieldsByType, options);
         }
-        if (options.includeQueryConditionOperators()) {
+        if (options.includeProvenanceOperators()) {
             grammar.append("<condition_keep> ::= keep_true | keep_false\n");
         }
     }
@@ -814,69 +772,59 @@ public final class TypedGrammarGenerator {
                     .append(nominalConditionAlternatives(fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), ""))
                     .append("\n");
         }
-        if (options.includeQueryConditionOperators()) {
-            grammar.append("<filter_query_condition> ::= <condition_keep>\n");
+        if (options.includeProvenanceOperators()) {
+            grammar.append("<provenance_filter> ::= <condition_keep>\n");
         }
-        if (options.includeMapDuplicate()) {
-            grammar.append("<map_duplicate> ::= <probability>\n");
+        if (options.includeDuplication()) {
+            grammar.append("<duplication> ::= <probability>\n");
         }
 
         if (options.includeNoiseOperators()) {
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_noise_nominal>", "<nominal_attribute> <probability>",
-                    "<map_noise_discrete_numeric>", "<discrete_numeric_attribute> <percentage>",
-                    "<map_noise_continuous_numeric>", "<continuous_numeric_attribute> <percentage>");
+                    "<noise_nominal>", "<nominal_attribute> <probability>",
+                    "<noise_discrete_numeric>", "<discrete_numeric_attribute> <percentage>",
+                    "<noise_continuous_numeric>", "<continuous_numeric_attribute> <percentage>");
         }
-        if (options.includeRirOperators()) {
+        if (options.includeRandomReplacementOperators()) {
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_rir_nominal>", "<nominal_attribute>",
-                    "<map_rir_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_rir_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<random_replacement_nominal>", "<nominal_attribute>",
+                    "<random_replacement_discrete_numeric>", "<discrete_numeric_attribute>",
+                    "<random_replacement_continuous_numeric>", "<continuous_numeric_attribute>");
         }
-        if (options.includeAggregateOperators()) {
+        if (options.includeMovingAggregateOperators()) {
             appendNumericDefinitionByType(grammar, fieldsByType,
-                    "<map_aggregate_discrete_numeric>", "<discrete_numeric_attribute> <numeric_agg_fun> <window_size>",
-                    "<map_aggregate_continuous_numeric>", "<continuous_numeric_attribute> <numeric_agg_fun> <window_size>");
-        }
-        if (options.includeConditionPreservingOperators()) {
-            appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_condition_preserving_noise_nominal>", "<nominal_attribute> <probability>",
-                    "<map_condition_preserving_noise_discrete_numeric>", "<discrete_numeric_attribute> <percentage>",
-                    "<map_condition_preserving_noise_continuous_numeric>", "<continuous_numeric_attribute> <percentage>");
-            appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_condition_preserving_rir_nominal>", "<nominal_attribute>",
-                    "<map_condition_preserving_rir_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_condition_preserving_rir_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<moving_aggregate_discrete_numeric>", "<discrete_numeric_attribute> <numeric_agg_fun> <window_size>",
+                    "<moving_aggregate_continuous_numeric>", "<continuous_numeric_attribute> <numeric_agg_fun> <window_size>");
         }
 
-        if (options.includeTimestampPairwiseSwap()) {
+        if (options.includePairwiseSwap()) {
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_timestamp_pairwise_swap_nominal>", "<nominal_attribute>",
-                    "<map_timestamp_pairwise_swap_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_timestamp_pairwise_swap_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<pairwise_swap_nominal>", "<nominal_attribute>",
+                    "<pairwise_swap_discrete_numeric>", "<discrete_numeric_attribute>",
+                    "<pairwise_swap_continuous_numeric>", "<continuous_numeric_attribute>");
         }
-        if (options.includeTimestampGroupShuffle()) {
+        if (options.includeGroupShuffle()) {
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_timestamp_group_shuffle_nominal>", "<nominal_attribute>",
-                    "<map_timestamp_group_shuffle_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_timestamp_group_shuffle_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<group_shuffle_nominal>", "<nominal_attribute>",
+                    "<group_shuffle_discrete_numeric>", "<discrete_numeric_attribute>",
+                    "<group_shuffle_continuous_numeric>", "<continuous_numeric_attribute>");
         }
-        if (options.includeConditionTimestampOperators()) {
+        if (options.includeProvenanceOrderOperators()) {
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_condition_pairwise_swap_nominal>", "<nominal_attribute>",
-                    "<map_condition_pairwise_swap_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_condition_pairwise_swap_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<provenance_pairwise_swap_nominal>", "<nominal_attribute>",
+                    "<provenance_pairwise_swap_discrete_numeric>", "<discrete_numeric_attribute>",
+                    "<provenance_pairwise_swap_continuous_numeric>", "<continuous_numeric_attribute>");
             appendMapDefinitionByType(grammar, fieldsByType,
-                    "<map_condition_partition_shuffle_nominal>", "<nominal_attribute>",
-                    "<map_condition_partition_shuffle_discrete_numeric>", "<discrete_numeric_attribute>",
-                    "<map_condition_partition_shuffle_continuous_numeric>", "<continuous_numeric_attribute>");
+                    "<provenance_group_shuffle_nominal>", "<nominal_attribute>",
+                    "<provenance_group_shuffle_discrete_numeric>", "<discrete_numeric_attribute>",
+                    "<provenance_group_shuffle_continuous_numeric>", "<continuous_numeric_attribute>");
         }
 
         if (options.includeConditionalForks()
-                || (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeQueryConditionOperators())) {
+                || (options.pipelineMode() == PipelineMode.TIMESTAMP_AWARE && options.includeProvenanceOperators())) {
             appendForkDefinitions(grammar, fieldsByType, options);
         }
-        if (options.includeQueryConditionOperators()) {
+        if (options.includeProvenanceOperators()) {
             grammar.append("<condition_keep> ::= keep_true | keep_false\n");
         }
     }
@@ -925,13 +873,13 @@ public final class TypedGrammarGenerator {
             String groupShuffleRule,
             String conditionPairwiseSwapRule,
             String conditionGroupShuffleRule) {
-        if (options.includeTimestampPairwiseSwap()) {
+        if (options.includePairwiseSwap()) {
             grammar.append(pairwiseSwapRule).append(" ::= ").append(attributeRule).append("\n");
         }
-        if (options.includeTimestampGroupShuffle()) {
+        if (options.includeGroupShuffle()) {
             grammar.append(groupShuffleRule).append(" ::= ").append(attributeRule).append("\n");
         }
-        if (options.includeConditionTimestampOperators()) {
+        if (options.includeProvenanceOrderOperators()) {
             grammar.append(conditionPairwiseSwapRule).append(" ::= ").append(attributeRule).append("\n");
             grammar.append(conditionGroupShuffleRule).append(" ::= ").append(attributeRule).append("\n");
         }
@@ -943,49 +891,49 @@ public final class TypedGrammarGenerator {
             Options options) {
         if (options.pipelineMode() == PipelineMode.FLAT) {
             if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
-                grammar.append("<fork_discrete_numeric> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <pipeline> <pipeline>\n");
+                grammar.append("<conditional_fork_discrete_numeric> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <query> <query>\n");
             }
             if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
-                grammar.append("<fork_continuous_numeric> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <pipeline> <pipeline>\n");
+                grammar.append("<conditional_fork_continuous_numeric> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <query> <query>\n");
             }
             if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
-                grammar.append("<fork_nominal> ::= ")
+                grammar.append("<conditional_fork_nominal> ::= ")
                         .append(nominalConditionAlternatives(
-                                fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <pipeline> <pipeline>"))
+                                fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <query> <query>"))
                         .append("\n");
             }
             return;
         }
 
         if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
-            grammar.append("<fork_discrete_numeric_sorted> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <sorted_pipeline> <sorted_pipeline>\n");
+            grammar.append("<conditional_fork_discrete_numeric_sorted> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <sorted> <sorted>\n");
         }
         if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
-            grammar.append("<fork_continuous_numeric_sorted> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <sorted_pipeline> <sorted_pipeline>\n");
+            grammar.append("<conditional_fork_continuous_numeric_sorted> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <sorted> <sorted>\n");
         }
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
-            grammar.append("<fork_nominal_sorted> ::= ")
+            grammar.append("<conditional_fork_nominal_sorted> ::= ")
                     .append(nominalConditionAlternatives(
-                            fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <sorted_pipeline> <sorted_pipeline>"))
+                            fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <sorted> <sorted>"))
                     .append("\n");
         }
-        if (options.includeQueryConditionOperators()) {
-            grammar.append("<query_condition_fork_sorted> ::= <sorted_pipeline> <sorted_pipeline>\n");
+        if (options.includeProvenanceOperators()) {
+            grammar.append("<provenance_fork_sorted> ::= <sorted> <sorted>\n");
         }
         if (has(fieldsByType, FieldType.DISCRETE_NUMERIC)) {
-            grammar.append("<fork_discrete_numeric_unsorted> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <unsorted_pipeline> <unsorted_pipeline>\n");
+            grammar.append("<conditional_fork_discrete_numeric_unsorted> ::= <discrete_numeric_attribute> <numeric_condition> <numeric_value> <unsorted> <unsorted>\n");
         }
         if (has(fieldsByType, FieldType.CONTINUOUS_NUMERIC)) {
-            grammar.append("<fork_continuous_numeric_unsorted> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <unsorted_pipeline> <unsorted_pipeline>\n");
+            grammar.append("<conditional_fork_continuous_numeric_unsorted> ::= <continuous_numeric_attribute> <numeric_condition> <numeric_value> <unsorted> <unsorted>\n");
         }
         if (has(fieldsByType, FieldType.NOMINAL_CATEGORICAL)) {
-            grammar.append("<fork_nominal_unsorted> ::= ")
+            grammar.append("<conditional_fork_nominal_unsorted> ::= ")
                     .append(nominalConditionAlternatives(
-                            fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <unsorted_pipeline> <unsorted_pipeline>"))
+                            fieldsByType.get(FieldType.NOMINAL_CATEGORICAL), " <unsorted> <unsorted>"))
                     .append("\n");
         }
-        if (options.includeQueryConditionOperators()) {
-            grammar.append("<query_condition_fork_unsorted> ::= <unsorted_pipeline> <unsorted_pipeline>\n");
+        if (options.includeProvenanceOperators()) {
+            grammar.append("<provenance_fork_unsorted> ::= <unsorted> <unsorted>\n");
         }
     }
 

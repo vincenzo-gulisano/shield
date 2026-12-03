@@ -9,7 +9,7 @@ import static query.utils.OperatorUtils.requireFinite;
 /**
  * Gaussian percentage noise for discrete numeric fields.
  *
- * <p>The perturbation is computed like {@link MapNoiseFunction}, then rounded to the nearest
+ * <p>The perturbation is computed like {@link ContinuousNumericNoiseFunction}, then rounded to the nearest
  * integer-valued double so discrete numeric fields do not become fractional.
  */
 public class DiscreteNumericNoiseFunction implements MapFunction<Tuple, Tuple> {

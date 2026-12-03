@@ -10,12 +10,12 @@ import usecase.common.Tuple;
  * exactly once, either as part of a same-timestamp swapped pair or unchanged when it has no
  * same-timestamp partner.
  */
-public class TimestampPairwiseFieldSwapFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
+public class PairwiseSwapFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
 
     private final String field;
     private Tuple bufferedTuple;
 
-    public TimestampPairwiseFieldSwapFunction(String field) {
+    public PairwiseSwapFunction(String field) {
         this.field = field;
     }
 
@@ -34,7 +34,7 @@ public class TimestampPairwiseFieldSwapFunction implements FlushableFlatMapFunct
         }
 
         if (current.getTimestamp() < bufferedTuple.getTimestamp()) {
-            throw new IllegalArgumentException("TimestampPairwiseFieldSwapFunction requires non-decreasing timestamps");
+            throw new IllegalArgumentException("PairwiseSwapFunction requires non-decreasing timestamps");
         }
 
         if (bufferedTuple.getTimestamp() == current.getTimestamp()) {

@@ -15,13 +15,13 @@ import static query.utils.OperatorUtils.requireFinite;
  *
  * This class is stateful and maintains an internal buffer of recent values
  */
-public class MapNoiseFunction implements MapFunction<Tuple, Tuple> {
+public class ContinuousNumericNoiseFunction implements MapFunction<Tuple, Tuple> {
 
     private final Random random;
     private final String field;
     private final double percentage;
 
-    public MapNoiseFunction(String field, double percentage, long seed) {
+    public ContinuousNumericNoiseFunction(String field, double percentage, long seed) {
         this.random = new Random(seed);
         this.field = field;
         this.percentage = percentage;

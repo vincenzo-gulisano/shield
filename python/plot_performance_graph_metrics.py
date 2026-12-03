@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 
 from plot_performance_summary import (
-    EXPERIMENT_LABELS,
-    EXPERIMENT_ORDER,
+    CONFIGURATIONS,
+    metric_values,
     read_plot_rows,
     write_boxplot_csvs,
 )
@@ -14,17 +14,9 @@ from plot_performance_summary import (
 METRICS = [
     ("total_operators", "Total operators", "count", "total_operators"),
     ("stateful_operators", "Stateful operators", "count", "stateful_operators"),
-    ("branches_or_joins", "Branches/joins", "count", "branches_joins"),
-    ("output_input_ratio", "Output/input ratio", "ratio", "output_input_ratio"),
+    ("branches_or_merges", "Branches/merges", "count", "branches_merges"),
+    ("selectivity", "Selectivity", "ratio", "selectivity"),
 ]
-
-
-def metric_values(rows: list[dict[str, str]], metric: str, experiment: str) -> list[float]:
-    return [
-        float(row[metric])
-        for row in rows
-        if row["experiment"] == experiment and row.get(metric, "")
-    ]
 
 
 def plot(rows: list[dict[str, str]], output_pdf: Path, title: str | None) -> None:
@@ -41,14 +33,14 @@ def plot(rows: list[dict[str, str]], output_pdf: Path, title: str | None) -> Non
             + ". Recreate index_enriched.csv first."
         )
 
-    labels = [EXPERIMENT_LABELS[experiment] for experiment in EXPERIMENT_ORDER]
+    labels = CONFIGURATIONS
     colors = ["#4c78a8", "#f58518", "#54a24b", "#b279a2"]
     fig, axes = plt.subplots(2, 2, figsize=(10, 7))
     if title:
         fig.suptitle(title)
 
     for ax, (metric, metric_title, ylabel, _) in zip(axes.flat, METRICS):
-        values = [metric_values(rows, metric, experiment) for experiment in EXPERIMENT_ORDER]
+        values = [metric_values(rows, metric, configuration) for configuration in CONFIGURATIONS]
         boxes = ax.boxplot(values, tick_labels=labels, patch_artist=True, showfliers=True)
         for patch, color in zip(boxes["boxes"], colors):
             patch.set_facecolor(color)

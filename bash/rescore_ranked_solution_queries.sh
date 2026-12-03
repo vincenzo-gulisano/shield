@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
   echo "Usage: $0 USE_CASE MANIFEST_CSV OUTPUT_CSV [INPUT_CSV_PATH] [PRIVACY_METRIC] [K] [SEMANTICS_F1_THRESHOLD]" >&2
-  echo "Example: $0 geolife-mobility outputs/geolife_oldpriv_queries.csv outputs/geolife_oldpriv_top_k.csv" >&2
+  echo "Example: $0 geolife-mobility outputs/geolife_B_top30_queries.csv outputs/geolife_B_top30_top_k.csv" >&2
   exit 2
 fi
 

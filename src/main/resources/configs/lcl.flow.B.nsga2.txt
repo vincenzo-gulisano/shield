@@ -1,4 +1,4 @@
-$basePath = ''outputs/{^^.name}/{^^.startTime}/''
+$basePath = ''outputs/lcl_flow_B/''
 $minTreeH = 7
 $maxTreeH = 20
 $imgType = svg
@@ -15,7 +15,7 @@ ea.experiment(
           minTreeH = $minTreeH;
           maxTreeH = $maxTreeH;
           grammar = ea.grammar.string.fromFile(
-            path = "src/main/resources/grammars/lcl/lcl.flow.01.bnf"));
+            path = "src/main/resources/grammars/lcl/lcl.flow.B.bnf"));
         mapper = anonym.mapper.queryMapperWithSampler(
           fieldValueSampler = anonym.valueSampler.lclFlowTupleFieldValueSampler(
             inputCsvPath = "datasets/lcl_flow_daily_10days_100keys.csv";

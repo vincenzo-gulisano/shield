@@ -7,7 +7,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from ranked_solution_io import raise_csv_field_size_limit, required_float, required_int, sniff_dialect
+from ranked_solution_io import raise_csv_field_size_limit, required_float, sniff_dialect
 
 
 PLOT_CACHE_DIR = Path(tempfile.gettempdir()) / "shield-python-plot-cache"
@@ -16,60 +16,20 @@ os.environ.setdefault("XDG_CACHE_HOME", str(PLOT_CACHE_DIR))
 os.environ.setdefault("MPLCONFIGDIR", str(PLOT_CACHE_DIR / "matplotlib"))
 
 
-REQUIRED_COLUMNS = {
-    "id",
-    "source_csv",
-    "ranking_mode",
-    "selection_rank",
-    "seed",
-    "source_group",
-    "source_row",
-    "original_rank",
-    "privacy",
-    "semantics",
-    "fidelity",
-    "min_privacy_semantics_fidelity",
-    "distance_from_perfect",
-    "rescored_privacy",
-    "rescored_semantics",
-    "rescored_fidelity",
-    "rescored_min_privacy_semantics_fidelity",
-    "rescored_distance_from_perfect",
-}
+# The search scored these individuals with dispersion (configuration B); the
+# rescoring tool scored them again with top-k containment.
+REQUIRED_COLUMNS = {"privacy", "rescored_privacy"}
 
 BOX_COLORS = ["#4c78a8", "#f58518"]
 
 
 @dataclass(frozen=True)
 class RescoredIndividual:
-    label: str
-    source_csv: str
-    ranking_mode: str
-    selection_rank: int
-    seed: str
-    source_group: str
-    source_row: int
-    original_rank: int
-    privacy: float
-    semantics: float
-    fidelity: float
-    min_metric: float
-    distance: float
-    rescored_privacy: float
-    rescored_semantics: float
-    rescored_fidelity: float
-    rescored_min_metric: float
-    rescored_distance: float
+    dispersion: float
+    top_k_containment: float
 
 
-@dataclass(frozen=True)
-class Dataset:
-    label: str
-    csv_path: Path
-    individuals: list[RescoredIndividual]
-
-
-def read_rescored_rows(csv_path: Path, label_override: str | None) -> list[RescoredIndividual]:
+def read_rescored_rows(csv_path: Path) -> list[RescoredIndividual]:
     raise_csv_field_size_limit()
     dialect = sniff_dialect(csv_path)
     rows = []
@@ -88,95 +48,43 @@ def read_rescored_rows(csv_path: Path, label_override: str | None) -> list[Resco
             }
             rows.append(
                 RescoredIndividual(
-                    label=label_override if label_override is not None else row["id"],
-                    source_csv=row["source_csv"],
-                    ranking_mode=row["ranking_mode"],
-                    selection_rank=required_int(row, "selection_rank", csv_path),
-                    seed=row["seed"],
-                    source_group=row["source_group"],
-                    source_row=required_int(row, "source_row", csv_path),
-                    original_rank=required_int(row, "original_rank", csv_path),
-                    privacy=required_float(row, "privacy", csv_path),
-                    semantics=required_float(row, "semantics", csv_path),
-                    fidelity=required_float(row, "fidelity", csv_path),
-                    min_metric=required_float(row, "min_privacy_semantics_fidelity", csv_path),
-                    distance=required_float(row, "distance_from_perfect", csv_path),
-                    rescored_privacy=required_float(row, "rescored_privacy", csv_path),
-                    rescored_semantics=required_float(row, "rescored_semantics", csv_path),
-                    rescored_fidelity=required_float(row, "rescored_fidelity", csv_path),
-                    rescored_min_metric=required_float(
-                        row,
-                        "rescored_min_privacy_semantics_fidelity",
-                        csv_path,
-                    ),
-                    rescored_distance=required_float(row, "rescored_distance_from_perfect", csv_path),
+                    dispersion=required_float(row, "privacy", csv_path),
+                    top_k_containment=required_float(row, "rescored_privacy", csv_path),
                 )
             )
     return rows
-
-
-def build_datasets(csv_paths: list[Path], labels: list[str] | None) -> list[Dataset]:
-    if labels is not None and len(csv_paths) != len(labels):
-        raise ValueError("--csvs and --ids must have the same number of values")
-
-    if labels is not None:
-        return [
-            Dataset(label=label, csv_path=csv_path, individuals=read_rescored_rows(csv_path, label))
-            for csv_path, label in zip(csv_paths, labels)
-        ]
-
-    grouped: dict[str, list[RescoredIndividual]] = {}
-    source_paths: dict[str, Path] = {}
-    for csv_path in csv_paths:
-        for row in read_rescored_rows(csv_path, None):
-            grouped.setdefault(row.label, []).append(row)
-            source_paths.setdefault(row.label, csv_path)
-    return [
-        Dataset(label=label, csv_path=source_paths[label], individuals=rows)
-        for label, rows in grouped.items()
-    ]
-
-
-def all_individuals(datasets: list[Dataset]) -> list[RescoredIndividual]:
-    return [
-        item
-        for dataset in datasets
-        for item in dataset.individuals
-    ]
 
 
 def output_csv_path(output_path: Path) -> Path:
     return output_path.with_suffix(".csv")
 
 
-def write_plot_points_csv(datasets: list[Dataset], output_path: Path) -> Path:
+def write_plot_points_csv(individuals: list[RescoredIndividual], output_path: Path) -> Path:
     csv_path = output_csv_path(output_path)
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=["old_privacy", "new_privacy"])
+        writer = csv.DictWriter(file, fieldnames=["dispersion", "top_k_containment"])
         writer.writeheader()
-        for dataset in datasets:
-            for item in dataset.individuals:
-                writer.writerow({
-                    "old_privacy": f"{item.privacy:.12g}",
-                    "new_privacy": f"{item.rescored_privacy:.12g}",
-                })
+        for item in individuals:
+            writer.writerow({
+                "dispersion": f"{item.dispersion:.12g}",
+                "top_k_containment": f"{item.top_k_containment:.12g}",
+            })
     return csv_path
 
 
-def plot_scores(datasets: list[Dataset], output_path: Path, write_csv: bool, log_y: bool) -> None:
+def plot_scores(individuals: list[RescoredIndividual], output_path: Path, write_csv: bool, log_y: bool) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    individuals = all_individuals(datasets)
     if not individuals:
         raise ValueError("No rescored individuals to plot")
 
     values = [
-        [item.privacy for item in individuals],
-        [item.rescored_privacy for item in individuals],
+        [item.dispersion for item in individuals],
+        [item.top_k_containment for item in individuals],
     ]
     if log_y and any(value <= 0.0 for group in values for value in group):
         raise ValueError("Cannot use a log y-axis with non-positive privacy scores; pass --no-log-y")
@@ -184,14 +92,14 @@ def plot_scores(datasets: list[Dataset], output_path: Path, write_csv: bool, log
     figure, ax = plt.subplots(figsize=(6.5, 4.2))
     boxes = ax.boxplot(
         values,
-        tick_labels=["old privacy", "new privacy"],
+        tick_labels=["Dispersion", "Top-k containment"],
         patch_artist=True,
         showfliers=True,
     )
     for patch, color in zip(boxes["boxes"], BOX_COLORS):
         patch.set_facecolor(color)
         patch.set_alpha(0.55)
-    ax.set_title("Privacy scores for the same selected individuals")
+    ax.set_title("Privacy of the same B solutions under both metrics")
     ax.set_ylabel("privacy")
     if log_y:
         ax.set_yscale("log")
@@ -205,8 +113,8 @@ def plot_scores(datasets: list[Dataset], output_path: Path, write_csv: bool, log
     figure.savefig(output_path, dpi=200)
     plt.close(figure)
 
-    written_csv_path = write_plot_points_csv(datasets, output_path) if write_csv else None
-    print(f"Plotted {len(individuals)} individuals as old and new privacy scores")
+    written_csv_path = write_plot_points_csv(individuals, output_path) if write_csv else None
+    print(f"Plotted {len(individuals)} individuals under dispersion and top-k containment")
     print(f"Wrote plot to {output_path}")
     if written_csv_path is not None:
         print(f"Wrote plot data to {written_csv_path}")
@@ -215,8 +123,9 @@ def plot_scores(datasets: list[Dataset], output_path: Path, write_csv: bool, log
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Plot old and new privacy distributions for rescored ranked "
-            "solutions produced by usecase.analysis.RescoreIndividuals."
+            "Plot the privacy of ranked solutions under the dispersion score they "
+            "were searched with and the top-k containment score assigned by "
+            "usecase.analysis.RescoreIndividuals."
         )
     )
     parser.add_argument(
@@ -225,14 +134,6 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         required=True,
         help="Input rescored CSV files.",
-    )
-    parser.add_argument(
-        "--ids",
-        nargs="+",
-        help=(
-            "Optional legend IDs, one per CSV. If omitted, the id column in the "
-            "rescored CSV is used."
-        ),
     )
     parser.add_argument(
         "-o",
@@ -257,8 +158,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    datasets = build_datasets(args.csvs, args.ids)
-    plot_scores(datasets, args.output, args.write_csv, args.log_y)
+    individuals = [item for csv_path in args.csvs for item in read_rescored_rows(csv_path)]
+    plot_scores(individuals, args.output, args.write_csv, args.log_y)
 
 
 if __name__ == "__main__":

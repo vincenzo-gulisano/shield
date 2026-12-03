@@ -12,14 +12,14 @@ import static query.utils.OperatorUtils.requireFinite;
  * <p>The observed finite values define an integer range. Each finite input value is replaced with
  * a uniformly sampled integer-valued double in that observed range.
  */
-public class DiscreteNumericRIRMap implements MapFunction<Tuple, Tuple> {
+public class DiscreteNumericRandomReplacementFunction implements MapFunction<Tuple, Tuple> {
 
     private final String field;
     private final Random random;
     private long min = Long.MAX_VALUE;
     private long max = Long.MIN_VALUE;
 
-    public DiscreteNumericRIRMap(String field, long seed) {
+    public DiscreteNumericRandomReplacementFunction(String field, long seed) {
         this.field = field;
         this.random = new Random(seed);
     }

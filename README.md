@@ -4,18 +4,18 @@ This repository contains the implementation and experiments for the current pape
 
 The search maximizes three scores: **privacy** under the selected linkage or dispersion measure, **semantics** (similarity of target-query outputs), and **fidelity** (similarity of tuple/key-count profiles through the target query). Higher scores are better. Linkage privacy measures resistance to the configured attacker; it is not an unconditional privacy guarantee.
 
-The experiments compare a port of SHIELD with progressively richer synthesis configurations. The complete configuration supports structured fork--join graphs, type-aware transformations, and provenance-based knowledge of which input tuples contribute to target-query outputs.
+The experiments compare a port of SHIELD with progressively richer synthesis configurations. The complete configuration supports structured fork--merge graphs, type-aware transformations, and provenance-based knowledge of which input tuples contribute to target-query outputs.
 
 ## Experiment configurations and goals
 
 Each configuration is evaluated on both use cases below.
 
-| Paper label | Config ID | Privacy objective | Preprocessing search space | Purpose |
-| --- | --- | --- | --- | --- |
-| **B** | `01` | Dispersion, 99th percentile (`K_ANONYMITY_CARDINALITY_Q99`) | Baseline operators in a linear pipeline | Port of SHIELD used as the comparison baseline. |
-| **K** | `02` | Top-20 containment (`LINKAGE_ATTACK_TOP_K_CONTAINMENT`) | Same pipeline and operators as B | Test the effect of directly optimizing resistance to the linkage attacker. |
-| **KG** | `04` | Top-20 containment | Structured fork--join graphs and extended, type-aware operators | Test the combined value of richer structures and operators. |
-| **KGP** | `08` | Top-20 containment | KG plus provenance-aware operators and contributor-based branching | Test the additional value of target-query context; this is the complete approach. |
+| Configuration | Privacy objective | Preprocessing search space | Purpose |
+| --- | --- | --- | --- |
+| **B** | Dispersion, 99th percentile (`K_ANONYMITY_CARDINALITY_Q99`) | Baseline operators in a linear pipeline | Port of SHIELD used as the comparison baseline. |
+| **K** | Top-20 containment (`LINKAGE_ATTACK_TOP_K_CONTAINMENT`) | Same pipeline and operators as B | Test the effect of directly optimizing resistance to the linkage attacker. |
+| **KG** | Top-20 containment | Structured fork--merge graphs and extended, type-aware operators | Test the combined value of richer structures and operators. |
+| **KGP** | Top-20 containment | KG plus the provenance-based operators and a Provenance fork at the root | Test the additional value of target-query context; this is the complete approach. |
 
 B retains the baseline privacy and fidelity measures, but is not an exact reproduction of SHIELD: semantics also compares output values, and the evolutionary implementation supports both subtree mutation and crossover. K--KG changes graph structure and type-aware operators together; it does not isolate these two effects separately.
 
@@ -68,11 +68,11 @@ All remaining commands run from the Shield repository root, with that environmen
 
 ```bash
 jar=target/Shield-1.0-SNAPSHOT-jar-with-dependencies.jar
-results=outputs/paper
+results=outputs
 threads=32
 ```
 
-Choose a fresh `results` directory for an independent rerun, because the commands below use fixed output filenames. Input paths such as `datasets/geolife_60mins.csv` are **classpath resources**, not arbitrary filesystem paths: after changing a resource, rebuild the JAR. Grammar paths are repository-relative files.
+Each configuration writes to a fixed directory, `outputs/<use case>_<configuration>/` (for example `outputs/lcl_flow_KGP/`), and the commands below use fixed output filenames, so move earlier results away before an independent rerun. Input paths such as `datasets/geolife_60mins.csv` are **classpath resources**, not arbitrary filesystem paths: after changing a resource, rebuild the JAR. Grammar paths are repository-relative files.
 
 ## 1. Run the evolutionary searches
 
@@ -80,48 +80,30 @@ The paper uses the following eight configuration files:
 
 | Use case | B | K | KG | KGP |
 | --- | --- | --- | --- | --- |
-| LCL | `lcl.flow.01.nsga2.txt` | `lcl.flow.02.nsga2.txt` | `lcl.flow.04.nsga2.txt` | `lcl.flow.08.nsga2.txt` |
-| GeoLife | `geolife.mobility.01.nsga2.txt` | `geolife.mobility.02.nsga2.txt` | `geolife.mobility.04.nsga2.txt` | `geolife.mobility.08.nsga2.txt` |
+| LCL | `lcl.flow.B.nsga2.txt` | `lcl.flow.K.nsga2.txt` | `lcl.flow.KG.nsga2.txt` | `lcl.flow.KGP.nsga2.txt` |
+| GeoLife | `geolife.mobility.B.nsga2.txt` | `geolife.mobility.K.nsga2.txt` | `geolife.mobility.KG.nsga2.txt` | `geolife.mobility.KGP.nsga2.txt` |
 
 All are under `src/main/resources/configs/`. Each file already runs **30 seeds (1--30)** with **NSGA-II**, population **100**, a budget of **20,000 quality evaluations**, tree heights **7--20**, `k=20`, and semantics matching threshold **0.02**. One invocation runs all seeds for that configuration; do not repeat it thirty times.
 
-To launch one configuration with its default timestamped output directory:
+To launch one configuration:
 
 ```bash
 java -Djava.awt.headless=true -jar "$jar" -v -nt "$threads" -nr 1 \
-  -f src/main/resources/configs/lcl.flow.08.nsga2.txt
+  -f src/main/resources/configs/lcl.flow.KGP.nsga2.txt
 ```
 
 `-nt` controls fitness-evaluation threads, `-nr 1` runs one evolutionary seed at a time, and `-v` enables verbose errors. These control search concurrency, not the parallelism of an individual Liebre query. Adjust `threads` to the machine.
 
-To launch **all eight configurations**, the following loop creates local copies of the configs with predictable output directories, then runs them sequentially. It changes only each copied config's `$basePath`; the checked-in configs remain unchanged.
+To launch **all eight configurations** sequentially:
 
 ```bash
-mkdir -p "$results/configs"
-for use_case in lcl_flow geolife; do
-  case "$use_case" in
-    lcl_flow) family=lcl.flow ;;
-    geolife) family=geolife.mobility ;;
-  esac
-  for setup in 01 02 04 08; do
-    case "$setup" in
-      01) variant=oldpriv ;;
-      02) variant=newpriv ;;
-      04) variant=newpriv_dag ;;
-      08) variant=newpriv_dag_prov ;;
-    esac
-    run_dir="$results/${use_case}_${variant}"
-    run_config="$results/configs/${family}.${setup}.nsga2.txt"
-    mkdir -p "$run_dir"
-    sed "1s|.*|\$basePath = ''${run_dir}/''|" \
-      "src/main/resources/configs/${family}.${setup}.nsga2.txt" > "$run_config"
+for family in lcl.flow geolife.mobility; do
+  for config in B K KG KGP; do
     java -Djava.awt.headless=true -jar "$jar" -v -nt "$threads" -nr 1 \
-      -f "$run_config" || exit 1
+      -f "src/main/resources/configs/${family}.${config}.nsga2.txt" || exit 1
   done
 done
 ```
-
-The rest of this README assumes that layout. With the original configs, output instead goes under `outputs/{experiment-name}/{start-time}/`; use those paths or organize the completed runs into the same layout.
 
 Each search writes:
 
@@ -137,8 +119,8 @@ Deduplicate the recorded query graphs and export their scores:
 
 ```bash
 for use_case in lcl_flow geolife; do
-  for variant in oldpriv newpriv newpriv_dag newpriv_dag_prov; do
-    run_dir="$results/${use_case}_${variant}"
+  for config in B K KG KGP; do
+    run_dir="$results/${use_case}_${config}"
     python python/extract_unique_percentile_solutions.py \
       "$run_dir/solutions-percentile.csv" "$run_dir/individuals" --png-limit 0
   done
@@ -147,14 +129,7 @@ done
 
 This creates `individuals/unique_solutions.csv` in each run directory. To also draw the top twenty graphs, use `--png-limit 20` with Graphviz installed.
 
-The subsequent commands use `--top-one-per-seed -i 30`: select one representative per seed, maximizing `min(privacy, semantics, fidelity)`, with tie-breaking by distance from the ideal score vector and then individual scores. This balanced minimum is a selection/convergence diagnostic, not a fourth search objective. The legacy script IDs map as follows:
-
-| Paper label | Script ID | Run-directory suffix |
-| --- | --- | --- |
-| B | `shield1-oldPriv` | `oldpriv` |
-| K | `shield1-newPriv` | `newpriv` |
-| KG | `shield2` | `newpriv_dag` |
-| KGP | `shield2_prov` | `newpriv_dag_prov` |
+The subsequent commands use `--top-one-per-seed -i 30`: select one representative per seed, maximizing `min(privacy, semantics, fidelity)`, with tie-breaking by distance from the ideal score vector and then individual scores. This balanced minimum is a selection/convergence diagnostic, not a fourth search objective. The `--ids` arguments are the configuration names, which label the plots and CSVs.
 
 If a CSV contains fewer than thirty distinct recorded seeds, the per-seed selection reports an error; inspect the search outputs before reducing `-i`.
 
@@ -169,19 +144,19 @@ for use_case in lcl_flow geolife; do
     geolife) query=geolife-mobility ;;
   esac
   python python/extract_ranked_solution_queries.py \
-    --csvs "$results/${use_case}_oldpriv/individuals/unique_solutions.csv" \
-    --ids shield1-oldPriv --top-one-per-seed -i 30 \
-    -o "$results/${use_case}_oldpriv_top30_queries.csv"
+    --csvs "$results/${use_case}_B/individuals/unique_solutions.csv" \
+    --ids B --top-one-per-seed -i 30 \
+    -o "$results/${use_case}_B_top30_queries.csv"
   bash bash/rescore_ranked_solution_queries.sh "$query" \
-    "$results/${use_case}_oldpriv_top30_queries.csv" \
-    "$results/${use_case}_oldpriv_top30_top_k.csv"
+    "$results/${use_case}_B_top30_queries.csv" \
+    "$results/${use_case}_B_top30_top_k.csv"
   python python/plot_rescored_ranked_solution_scores.py --write-csv \
-    --csvs "$results/${use_case}_oldpriv_top30_top_k.csv" \
-    -o "$results/${use_case}_oldpriv_top30_top_k_plot.pdf"
+    --csvs "$results/${use_case}_B_top30_top_k.csv" \
+    -o "$results/${use_case}_B_top30_top_k_plot.pdf"
 done
 ```
 
-The rescoring wrapper defaults to `LINKAGE_ATTACK_TOP_K_CONTAINMENT`, `k=20`, and semantics threshold `0.02`, using the appropriate bundled input. Its output retains original scores and adds `rescored_*` columns. The plot compares original and rescored privacy as distributions and paired points; its CSV exports `old_privacy,new_privacy`.
+The rescoring wrapper defaults to `LINKAGE_ATTACK_TOP_K_CONTAINMENT`, `k=20`, and semantics threshold `0.02`, using the appropriate bundled input. Its output retains original scores and adds `rescored_*` columns. The plot compares the two privacy scores of the same queries as distributions; its CSV exports `dispersion,top_k_containment`.
 
 ## 4. Compare K, KG, and KGP
 
@@ -190,21 +165,21 @@ Plot the quality trade-offs and count operator occurrences among the selected re
 ```bash
 for use_case in lcl_flow geolife; do
   python python/plot_ranked_solution_scores.py --write-csv --top-one-per-seed \
-    --csvs "$results/${use_case}_newpriv/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag_prov/individuals/unique_solutions.csv" \
-    --ids shield1-newPriv shield2 shield2_prov -i 30 \
+    --csvs "$results/${use_case}_K/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KG/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KGP/individuals/unique_solutions.csv" \
+    --ids K KG KGP -i 30 \
     -o "$results/${use_case}_all.pdf"
   python python/plot_ranked_solution_operator_counts.py --write-csv --top-one-per-seed \
-    --csvs "$results/${use_case}_newpriv/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag_prov/individuals/unique_solutions.csv" \
-    --ids shield1-newPriv shield2 shield2_prov -i 30 \
+    --csvs "$results/${use_case}_K/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KG/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KGP/individuals/unique_solutions.csv" \
+    --ids K KG KGP -i 30 \
     -o "$results/${use_case}_all_ops.pdf"
 done
 ```
 
-The first plot compares pairs of objective scores; the second reports operator-type totals across the selected queries. Both export the plotted data beside the PDF. B is omitted here because its original privacy values use a different objective; compare its rescored values when using the top-k scale.
+The first plot compares pairs of objective scores; the second reports operator totals across the selected queries, with one CSV column per operator (`Filter`, `Duplication`, `Noise`, `MovingAggregate`, `ConditionalFork`, `RandomReplacement`, `PairwiseSwap`, `GroupShuffle`, `ProvenanceFilter`, `ProvenanceFork`, `ProvenancePairwiseSwap`, `ProvenanceGroupShuffle`). Both export the plotted data beside the PDF. B is omitted here because its original privacy values use a different objective; compare its rescored values when using the top-k scale.
 
 ## 5. Inspect KGP convergence
 
@@ -213,9 +188,9 @@ The config-generated `p75-*.svg` files show individual-objective trajectories. T
 ```bash
 for use_case in lcl_flow geolife; do
   python python/plot_solutions_percentile_convergence.py \
-    "$results/${use_case}_newpriv_dag_prov/solutions-percentile.csv" \
+    "$results/${use_case}_KGP/solutions-percentile.csv" \
     --write-csv --max-mode actual --title "$use_case KGP" \
-    -o "$results/${use_case}_08_convergence.pdf"
+    -o "$results/${use_case}_KGP_convergence.pdf"
 done
 ```
 
@@ -232,11 +207,11 @@ Create one manifest per use case, containing thirty balanced representatives fro
 ```bash
 for use_case in lcl_flow geolife; do
   python python/extract_ranked_solution_queries.py --top-one-per-seed \
-    --csvs "$results/${use_case}_oldpriv/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag/individuals/unique_solutions.csv" \
-           "$results/${use_case}_newpriv_dag_prov/individuals/unique_solutions.csv" \
-    --ids shield1-oldPriv shield1-newPriv shield2 shield2_prov -i 30 \
+    --csvs "$results/${use_case}_B/individuals/unique_solutions.csv" \
+           "$results/${use_case}_K/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KG/individuals/unique_solutions.csv" \
+           "$results/${use_case}_KGP/individuals/unique_solutions.csv" \
+    --ids B K KG KGP -i 30 \
     -o "$results/${use_case}_benchmark_queries.csv"
 done
 ```
@@ -304,27 +279,27 @@ Enrichment creates a row per rate step and diagnostic plots per repetition. The 
 
 Warm-up/cool-down are excluded from the benchmark's whole-run summary, but the per-step enrichment retains all rate steps and flags overlap. **`--selection max-throughput` does not filter out those flagged steps**; it matches the current plotting workflow. The optional `latency-filtered` selection instead excludes steps overlapping warm-up and requires maximum latency no greater than three times average latency; it also changes which step is selected.
 
-The runtime plots show input throughput and average latency. Graph diagnostics show total operators, stateful operators, branch/join count, and preprocessing selectivity. Total operators exclude source, sink, and union nodes; branch/join count is `max(number of branch points, number of join points)`, not the number of branches.
+The runtime plots show input throughput and average latency. Graph diagnostics show total operators, stateful operators, branch/merge count, and preprocessing selectivity. Total operators exclude source, sink, and merge nodes; branch/merge count is `max(number of branch points, number of merge points)`, not the number of branches.
 
 The scripts automatically write six boxplot-summary CSVs per use case, using the PDF stem:
 
 | Script | CSV suffixes |
 | --- | --- |
 | `plot_performance_summary.py` | `_input_throughput.csv`, `_latency.csv` |
-| `plot_performance_graph_metrics.py` | `_total_operators.csv`, `_stateful_operators.csv`, `_branches_joins.csv`, `_output_input_ratio.csv` |
+| `plot_performance_graph_metrics.py` | `_total_operators.csv`, `_stateful_operators.csv`, `_branches_merges.csv`, `_selectivity.csv` |
 
-`_output_input_ratio` is the retained filename for selectivity. Each CSV has four setup rows in B, K, KG, KGP order, with columns `setup,whisker_low,q1,q2,q3,whisker_up,outliers`. Setup names match the plots' full x-axis labels, flattened onto one line. `q2` is the median; whiskers end at observed values within the 1.5-IQR fences, and multiple outliers in a cell are separated by `|`.
+Each CSV has four rows in B, K, KG, KGP order, with columns `setup,whisker_low,q1,q2,q3,whisker_up,outliers`, where `setup` is the configuration name. `q2` is the median; whiskers end at observed values within the 1.5-IQR fences, and multiple outliers in a cell are separated by `|`.
 
 ## Repository map and other configurations
 
 - `src/main/java/usecase/lcl/flow/`: LCL target query, objectives, and contributor conditions.
 - `src/main/java/usecase/geolife/mobility/`: GeoLife target query, objectives, and contributor conditions.
 - `src/main/java/grammar/generator/`, `src/main/java/mappers/`, and `src/main/java/query/`: typed grammar generation, graph mapping, Liebre execution, and preprocessing operators (under `query/utils/`).
-- `src/main/resources/configs/` and `src/main/resources/grammars/`: experiment definitions and checked-in search spaces. GeoLife K intentionally reuses the `01` grammar.
+- `src/main/resources/configs/` and `src/main/resources/grammars/`: experiment definitions and checked-in search spaces. LCL K and GeoLife K reuse the B grammar.
 - `src/main/java/usecase/analysis/` and its `performance/` subpackage: rescoring and isolated runtime benchmarks.
 - `python/`: extraction, ranking, plotting, data preparation, and benchmark enrichment.
 - `bash/`: Java command wrappers and the working experiment command notebook.
 
-`bash/run_lcl_geolife_experiments.sh` records the development workflow, but has a machine-specific `base_folder` and mostly commented commands; it is not an end-to-end runner. Use the commands above for a fresh run.
+`bash/run_lcl_geolife_experiments.sh` records the development workflow as mostly commented commands; it is not an end-to-end runner. Use the commands above for a fresh run.
 
-`grammar.generator.LclFlowExistingGrammarSmokeTest` and `grammar.generator.GeoLifeMobilityGrammarSmokeTest` regenerate the checked-in grammars with `TypedGrammarGenerator` and fail if they differ (run them from the repository root with `java -cp "$jar" <class>`).
+`grammar.generator.LclFlowGrammarSmokeTest` and `grammar.generator.GeoLifeMobilityGrammarSmokeTest` regenerate the checked-in grammars with `TypedGrammarGenerator` and fail if they differ (run them from the repository root with `java -cp "$jar" <class>`; add `--write` to overwrite the grammar files instead).

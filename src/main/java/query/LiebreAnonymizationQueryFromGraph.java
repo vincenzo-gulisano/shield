@@ -62,57 +62,51 @@ public class LiebreAnonymizationQueryFromGraph {
         Map<String, Operator<Tuple, Tuple>> operators = new HashMap<>();
 
         // Traverse the graph, and add operators depending on the type of the node in
-        // the graph, notice we do not add forks / unions, since those are basically
+        // the graph, notice we do not add forks / merges, since those are basically
         // multi-writer and/or multi-writer streams.
         for (OperatorRepresentation opRep : g.nodes()) {
             switch (opRep) {
-                case mappers.QueryMapper.FilterOperator f -> {
+                case mappers.QueryMapper.Filter f -> {
                     operators.put(f.getID(), query.addFilterOperator(f.getID(), f.createFilterFunction()));
                 }
-                case mappers.QueryMapper.FilterQueryCondition f -> {
+                case mappers.QueryMapper.ProvenanceFilter f -> {
                     operators.put(f.getID(), query.addFilterOperator(f.getID(), f.createFilterFunction()));
                 }
-                case mappers.QueryMapper.MapDuplicate m -> {
+                case mappers.QueryMapper.Duplication m -> {
                     operators.put(m.getID(), query.addFlatMapOperator(m.getID(), m.createMapFunction()));
                 }
-                case mappers.QueryMapper.MapNoise m -> {
+                case mappers.QueryMapper.Noise m -> {
                     operators.put(m.getID(), query.addMapOperator(m.getID(), m.createMapFunction()));
                 }
-                case mappers.QueryMapper.MapConditionPreservingNoise m -> {
+                case mappers.QueryMapper.RandomReplacement m -> {
                     operators.put(m.getID(), query.addMapOperator(m.getID(), m.createMapFunction()));
                 }
-                case mappers.QueryMapper.MapRIR m -> {
-                    operators.put(m.getID(), query.addMapOperator(m.getID(), m.createRIRMap()));
-                }
-                case mappers.QueryMapper.MapConditionPreservingRIR m -> {
-                    operators.put(m.getID(), query.addMapOperator(m.getID(), m.createRIRMap()));
-                }
-                case mappers.QueryMapper.MapAggregate m -> {
+                case mappers.QueryMapper.MovingAggregate m -> {
                     operators.put(m.getID(), query.addMapOperator(m.getID(), m.createMapFunction()));
                 }
-                case mappers.QueryMapper.MapTimestampPairwiseSwap m -> {
+                case mappers.QueryMapper.PairwiseSwap m -> {
                     operators.put(m.getID(),
                             query.addOperator(new FlushableFlatMapOperator<>(m.getID(), m.createMapFunction())));
                 }
-                case mappers.QueryMapper.MapTimestampGroupShuffle m -> {
+                case mappers.QueryMapper.GroupShuffle m -> {
                     operators.put(m.getID(),
                             query.addOperator(new FlushableFlatMapOperator<>(m.getID(), m.createMapFunction())));
                 }
-                case mappers.QueryMapper.MapConditionPairwiseSwap m -> {
+                case mappers.QueryMapper.ProvenancePairwiseSwap m -> {
                     operators.put(m.getID(),
                             query.addOperator(new FlushableFlatMapOperator<>(m.getID(), m.createMapFunction())));
                 }
-                case mappers.QueryMapper.MapConditionPartitionShuffle m -> {
+                case mappers.QueryMapper.ProvenanceGroupShuffle m -> {
                     operators.put(m.getID(),
                             query.addOperator(new FlushableFlatMapOperator<>(m.getID(), m.createMapFunction())));
                 }
                 case mappers.QueryMapper.ConditionalFork f -> {
                     operators.put(f.getID(), query.addOperator(f.createRouterOperator()));
                 }
-                case mappers.QueryMapper.QueryConditionFork f -> {
+                case mappers.QueryMapper.ProvenanceFork f -> {
                     operators.put(f.getID(), query.addOperator(f.createRouterOperator()));
                 }
-                case mappers.QueryMapper.Union u -> {
+                case mappers.QueryMapper.Merge u -> {
                     operators.put(u.getID(), query.addUnionOperator(u.getID()));
                 }
                 case mappers.QueryMapper.Source s -> {
@@ -135,12 +129,12 @@ public class LiebreAnonymizationQueryFromGraph {
         }
 
         // Now that operators are in place, we place connections. Single in - Single out
-        // can be placed immediately, from fork and to union must be "gathered" and than
+        // can be placed immediately, from fork and to merge must be "gathered" and than
         // placed.
         Map<OperatorRepresentation, List<Arc<OperatorRepresentation>>> conditionalForkArcs = new LinkedHashMap<>();
         for (Arc<OperatorRepresentation> arc : g.arcs()) {
             if (arc.source() instanceof mappers.QueryMapper.ConditionalFork
-                    || arc.source() instanceof mappers.QueryMapper.QueryConditionFork) {
+                    || arc.source() instanceof mappers.QueryMapper.ProvenanceFork) {
                 conditionalForkArcs.computeIfAbsent(arc.source(), ignored -> new ArrayList<>()).add(arc);
                 continue;
             }
@@ -196,8 +190,8 @@ public class LiebreAnonymizationQueryFromGraph {
                 query.connect(operators.get(arc.source().getID()), sink);
             }
 
-            else if (arc.target() instanceof mappers.QueryMapper.Union) {
-                // Notice we use no backoff for the union!
+            else if (arc.target() instanceof mappers.QueryMapper.Merge) {
+                // Notice we use no backoff for the merge!
                 query.connect(operators.get(arc.source().getID()), operators.get(arc.target().getID()), InactiveBackoff.INSTANCE);
             }
 

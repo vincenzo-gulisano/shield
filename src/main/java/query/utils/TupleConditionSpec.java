@@ -5,7 +5,7 @@ import java.util.function.Predicate;
 import usecase.common.Tuple;
 
 /**
- * Named tuple predicate used by query-condition-aware anonymization operators.
+ * Named tuple predicate used by the provenance-based anonymization operators.
  *
  * <p>The spec is intentionally independent of any concrete use case. A use case registers one or
  * more specs in {@link TupleConditionRegistry}, and grammar-mapped operators refer to them only by

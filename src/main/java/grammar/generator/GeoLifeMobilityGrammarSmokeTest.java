@@ -6,7 +6,9 @@ import grammar.generator.TypedGrammarGenerator.PipelineMode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class GeoLifeMobilityGrammarSmokeTest {
 
@@ -24,25 +26,34 @@ public final class GeoLifeMobilityGrammarSmokeTest {
     }
 
     public static void main(String[] args) throws IOException {
-        assertMatches("geolife.mobility.01.bnf", mobility01Grammar());
-        assertMatches("geolife.mobility.04.bnf", mobility04Grammar());
-        assertMatches("geolife.mobility.08.bnf", mobility08Grammar());
+        boolean write = args.length > 0 && args[0].equals("--write");
+        Map<String, String> generated = new LinkedHashMap<>();
+        generated.put("geolife.mobility.B.bnf", bGrammar());
+        generated.put("geolife.mobility.KG.bnf", kgGrammar());
+        generated.put("geolife.mobility.KGP.bnf", kgpGrammar());
+        for (Map.Entry<String, String> entry : generated.entrySet()) {
+            if (write) {
+                Files.writeString(GEOLIFE_GRAMMAR_DIR.resolve(entry.getKey()), entry.getValue());
+            } else {
+                assertMatches(entry.getKey(), entry.getValue());
+            }
+        }
         System.exit(0);
     }
 
-    public static String mobility01Grammar() {
-        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, mobility01Options());
+    private static String bGrammar() {
+        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, bOptions());
     }
 
-    public static String mobility04Grammar() {
-        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, mobility04Options());
+    private static String kgGrammar() {
+        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, kgOptions());
     }
 
-    public static String mobility08Grammar() {
-        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, mobility08Options());
+    private static String kgpGrammar() {
+        return TypedGrammarGenerator.generate(GEOLIFE_FIELDS, kgpOptions());
     }
 
-    private static Options mobility01Options() {
+    private static Options bOptions() {
         return new Options(
                 false,
                 PipelineMode.FLAT,
@@ -57,7 +68,6 @@ public final class GeoLifeMobilityGrammarSmokeTest {
                 false,
                 false,
                 false,
-                false,
                 3,
                 10,
                 PROBABILITIES,
@@ -66,12 +76,12 @@ public final class GeoLifeMobilityGrammarSmokeTest {
                 NOMINAL_VALUES);
     }
 
-    private static Options mobility04Options() {
+    private static Options kgOptions() {
         return Options.timestampAwareDefaults().withSortedOperatorWrappers(true);
     }
 
-    private static Options mobility08Options() {
-        return Options.queryConditionAwareAllOperatorsDefaults().withContributorRoot();
+    private static Options kgpOptions() {
+        return Options.provenanceAwareDefaults().withProvenanceForkRoot();
     }
 
     private static void assertMatches(String grammarFile, String generatedGrammar) throws IOException {

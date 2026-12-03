@@ -36,23 +36,20 @@ import component.operator.in1.map.FlatMapFunction;
 import component.operator.in1.map.MapFunction;
 import mappers.QueryMapper.ArcType;
 import mappers.QueryMapper.OperatorRepresentation;
-import query.utils.CategoricalNoiseFunction;
-import query.utils.CategoricalRIRMap;
-import query.utils.ConditionPairwiseFieldSwapFunction;
-import query.utils.ConditionPartitionFieldShuffleFunction;
-import query.utils.ConditionPreservingNoiseFunction;
-import query.utils.ConditionPreservingRIRMap;
+import query.utils.NominalNoiseFunction;
+import query.utils.NominalRandomReplacementFunction;
+import query.utils.ProvenancePairwiseSwapFunction;
+import query.utils.ProvenanceGroupShuffleFunction;
 import query.utils.ConditionalTupleRouterOperator;
 import query.utils.DiscreteNumericNoiseFunction;
-import query.utils.DiscreteNumericRIRMap;
-import query.utils.MapAggregateFunction;
-import query.utils.MapDuplicateFunction;
-import query.utils.MapNoiseFunction;
-import query.utils.RIRMap;
-import query.utils.TimestampGroupFieldShuffleFunction;
-import query.utils.TimestampPairwiseFieldSwapFunction;
+import query.utils.DiscreteNumericRandomReplacementFunction;
+import query.utils.MovingAggregateFunction;
+import query.utils.DuplicationFunction;
+import query.utils.ContinuousNumericNoiseFunction;
+import query.utils.ContinuousNumericRandomReplacementFunction;
+import query.utils.GroupShuffleFunction;
+import query.utils.PairwiseSwapFunction;
 import query.utils.TupleConditionSpec;
-import query.utils.TupleFieldType;
 import usecase.common.FieldValueSampler;
 import usecase.common.Tuple;
 
@@ -75,7 +72,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   @Override
   public Tree<String> exampleFor(
       Graph<OperatorRepresentation, ArcType> exampleGraph) {
-    return new Tree<>("<pipeline>");
+    return new Tree<>("<query>");
   }
 
   @Override
@@ -102,7 +99,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   private OperatorRepresentation parsePipelineNode(Tree<String> pipelineNode, OperatorRepresentation previousNode,
       Graph<OperatorRepresentation, ArcType> g, Map<String, Integer> operatorCounters) {
     if (previousNode == null) {
-      throw new IllegalArgumentException("Previous node cannot be null when parsing a <pipeline> node");
+      throw new IllegalArgumentException("Previous node cannot be null when parsing a <query> node");
     }
     if (pipelineNode.children().size() == 1 && isPipelineNode(pipelineNode.child(0).label())) {
       return parsePipelineNode(pipelineNode.child(0), previousNode, g, operatorCounters);
@@ -121,7 +118,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
 
     OperatorRepresentation step = parseOperatorNode(operatorNode, previousNode, g, operatorCounters);
     if (step == null) {
-      throw new IllegalArgumentException("Failed to parse <operator> node in the grammar tree");
+      throw new IllegalArgumentException("Failed to parse <op> node in the grammar tree");
     }
     if (nextPipelineNode != null) {
       return parsePipelineNode(nextPipelineNode, step, g, operatorCounters);
@@ -142,140 +139,86 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
             parseFilterNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<filter_query_condition>" -> {
-        String id = "FQ" + operatorCounters.merge("FilterQueryCondition", 1, Integer::sum);
+      case "<provenance_filter>" -> {
+        String id = "PF" + operatorCounters.merge("ProvenanceFilter", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseFilterQueryConditionNode(specificOpNode, id),
+            parseProvenanceFilterNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_duplicate>" -> {
-        String id = "MD" + operatorCounters.merge("MapDuplicate", 1, Integer::sum);
+      case "<duplication>" -> {
+        String id = "D" + operatorCounters.merge("Duplication", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapDuplicateNode(specificOpNode, id),
+            parseDuplicationNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_noise>" -> {
-        String id = "MN" + operatorCounters.merge("MapNoise", 1, Integer::sum);
+      case "<noise>", "<noise_continuous_numeric>", "<noise_discrete_numeric>", "<noise_nominal>" -> {
+        String id = "N" + operatorCounters.merge("Noise", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapNoiseNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
+            parseNoiseNode(specificOpNode, id, fieldTypeOf(specificOpNode.label())),
             previousNode, g);
       }
-      case "<map_noise_continuous_numeric>" -> {
-        String id = "MN" + operatorCounters.merge("MapNoise", 1, Integer::sum);
+      case "<random_replacement_continuous_numeric>", "<random_replacement_discrete_numeric>",
+          "<random_replacement_nominal>" -> {
+        String id = "RR" + operatorCounters.merge("RandomReplacement", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapNoiseNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
+            parseRandomReplacementNode(specificOpNode, id, fieldTypeOf(specificOpNode.label())),
             previousNode, g);
       }
-      case "<map_noise_discrete_numeric>" -> {
-        String id = "MN" + operatorCounters.merge("MapNoise", 1, Integer::sum);
+      case "<moving_aggregate>", "<moving_aggregate_discrete_numeric>", "<moving_aggregate_continuous_numeric>" -> {
+        String id = "MA" + operatorCounters.merge("MovingAggregate", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapNoiseNode(specificOpNode, id, FieldSemanticType.DISCRETE_NUMERIC),
+            parseMovingAggregateNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_noise_nominal>" -> {
-        String id = "MN" + operatorCounters.merge("MapNoise", 1, Integer::sum);
+      case "<pairwise_swap_nominal>",
+          "<pairwise_swap_discrete_numeric>", "<pairwise_swap_continuous_numeric>" -> {
+        String id = "PS" + operatorCounters.merge("PairwiseSwap", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapNoiseNode(specificOpNode, id, FieldSemanticType.NOMINAL_CATEGORICAL),
+            parsePairwiseSwapNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_condition_preserving_noise_continuous_numeric>" -> {
-        String id = "MCN" + operatorCounters.merge("MapConditionPreservingNoise", 1, Integer::sum);
+      case "<group_shuffle_nominal>",
+          "<group_shuffle_discrete_numeric>", "<group_shuffle_continuous_numeric>" -> {
+        String id = "GS" + operatorCounters.merge("GroupShuffle", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingNoiseNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
+            parseGroupShuffleNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_condition_preserving_noise_discrete_numeric>" -> {
-        String id = "MCN" + operatorCounters.merge("MapConditionPreservingNoise", 1, Integer::sum);
+      case "<provenance_pairwise_swap_nominal>", "<provenance_pairwise_swap_discrete_numeric>",
+          "<provenance_pairwise_swap_continuous_numeric>" -> {
+        String id = "PPS" + operatorCounters.merge("ProvenancePairwiseSwap", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingNoiseNode(specificOpNode, id, FieldSemanticType.DISCRETE_NUMERIC),
+            parseProvenancePairwiseSwapNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_condition_preserving_noise_nominal>" -> {
-        String id = "MCN" + operatorCounters.merge("MapConditionPreservingNoise", 1, Integer::sum);
+      case "<provenance_group_shuffle_nominal>", "<provenance_group_shuffle_discrete_numeric>",
+          "<provenance_group_shuffle_continuous_numeric>" -> {
+        String id = "PGS" + operatorCounters.merge("ProvenanceGroupShuffle", 1, Integer::sum);
         return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingNoiseNode(specificOpNode, id, FieldSemanticType.NOMINAL_CATEGORICAL),
+            parseProvenanceGroupShuffleNode(specificOpNode, id),
             previousNode, g);
       }
-      case "<map_rir_continuous_numeric>" -> {
-        String id = "MR" + operatorCounters.merge("MapRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapRIRNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
-            previousNode, g);
+      case "<provenance_fork_root>", "<provenance_fork_sorted>", "<provenance_fork_unsorted>" -> {
+        return parseProvenanceForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
       }
-      case "<map_rir_discrete_numeric>" -> {
-        String id = "MR" + operatorCounters.merge("MapRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapRIRNode(specificOpNode, id, FieldSemanticType.DISCRETE_NUMERIC),
-            previousNode, g);
-      }
-      case "<map_rir_nominal>" -> {
-        String id = "MR" + operatorCounters.merge("MapRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapRIRNode(specificOpNode, id, FieldSemanticType.NOMINAL_CATEGORICAL),
-            previousNode, g);
-      }
-      case "<map_condition_preserving_rir_continuous_numeric>" -> {
-        String id = "MCR" + operatorCounters.merge("MapConditionPreservingRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingRIRNode(specificOpNode, id, FieldSemanticType.CONTINUOUS_NUMERIC),
-            previousNode, g);
-      }
-      case "<map_condition_preserving_rir_discrete_numeric>" -> {
-        String id = "MCR" + operatorCounters.merge("MapConditionPreservingRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingRIRNode(specificOpNode, id, FieldSemanticType.DISCRETE_NUMERIC),
-            previousNode, g);
-      }
-      case "<map_condition_preserving_rir_nominal>" -> {
-        String id = "MCR" + operatorCounters.merge("MapConditionPreservingRIR", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapConditionPreservingRIRNode(specificOpNode, id, FieldSemanticType.NOMINAL_CATEGORICAL),
-            previousNode, g);
-      }
-      case "<map_aggregate>", "<map_aggregate_discrete_numeric>", "<map_aggregate_continuous_numeric>" -> {
-        String id = "MA" + operatorCounters.merge("MapAggregate", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapAggregateNode(specificOpNode, id),
-            previousNode, g);
-      }
-      case "<map_timestamp_pairwise_swap_nominal>",
-          "<map_timestamp_pairwise_swap_discrete_numeric>", "<map_timestamp_pairwise_swap_continuous_numeric>" -> {
-        String id = "MTS" + operatorCounters.merge("MapTimestampPairwiseSwap", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapTimestampPairwiseSwapNode(specificOpNode, id),
-            previousNode, g);
-      }
-      case "<map_timestamp_group_shuffle_nominal>",
-          "<map_timestamp_group_shuffle_discrete_numeric>", "<map_timestamp_group_shuffle_continuous_numeric>" -> {
-        String id = "MTG" + operatorCounters.merge("MapTimestampGroupShuffle", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapTimestampGroupShuffleNode(specificOpNode, id),
-            previousNode, g);
-      }
-      case "<map_condition_pairwise_swap_nominal>", "<map_condition_pairwise_swap_discrete_numeric>",
-          "<map_condition_pairwise_swap_continuous_numeric>" -> {
-        String id = "MCPS" + operatorCounters.merge("MapConditionPairwiseSwap", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapConditionPairwiseSwapNode(specificOpNode, id),
-            previousNode, g);
-      }
-      case "<map_condition_partition_shuffle_nominal>", "<map_condition_partition_shuffle_discrete_numeric>",
-          "<map_condition_partition_shuffle_continuous_numeric>" -> {
-        String id = "MCGS" + operatorCounters.merge("MapConditionPartitionShuffle", 1, Integer::sum);
-        return addSimpleOperatorStepToGraph(
-            parseMapConditionPartitionShuffleNode(specificOpNode, id),
-            previousNode, g);
-      }
-      case "<contributor_root>", "<query_condition_fork_sorted>", "<query_condition_fork_unsorted>" -> {
-        return parseQueryConditionForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
-      }
-      case "<fork_discrete_numeric_sorted>", "<fork_continuous_numeric_sorted>", "<fork_nominal_sorted>",
-          "<fork_discrete_numeric_unsorted>", "<fork_continuous_numeric_unsorted>", "<fork_nominal_unsorted>" -> {
+      case "<conditional_fork_discrete_numeric_sorted>", "<conditional_fork_continuous_numeric_sorted>", "<conditional_fork_nominal_sorted>",
+          "<conditional_fork_discrete_numeric_unsorted>", "<conditional_fork_continuous_numeric_unsorted>", "<conditional_fork_nominal_unsorted>" -> {
         return parseConditionalForkJoinNode(specificOpNode, previousNode, g, operatorCounters);
       }
       default ->
         throw new IllegalArgumentException("Unknown operator type found in grammar tree: " + specificOpNode.label());
     }
+  }
+
+  // Field type encoded in a typed operator label (e.g., <noise_nominal>); untyped labels are continuous numeric.
+  private static FieldSemanticType fieldTypeOf(String label) {
+    if (label.endsWith("_nominal>")) {
+      return FieldSemanticType.NOMINAL_CATEGORICAL;
+    }
+    if (label.endsWith("_discrete_numeric>")) {
+      return FieldSemanticType.DISCRETE_NUMERIC;
+    }
+    return FieldSemanticType.CONTINUOUS_NUMERIC;
   }
 
   private OperatorRepresentation addSimpleOperatorStepToGraph(OperatorRepresentation step,
@@ -294,17 +237,17 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     String condition = parseTokenNode(specificOpNode.child(1));
     String value = parseValueNode(specificOpNode.child(2));
     if (isSampledValue(value)) {
-      return new FilterOperator(id, field, condition, sampleFilterValue(value, field));
+      return new Filter(id, field, condition, sampleFilterValue(value, field));
     }
 
-    return new FilterOperator(id, field, condition, Double.parseDouble(value));
+    return new Filter(id, field, condition, Double.parseDouble(value));
   }
 
-  private OperatorRepresentation parseFilterQueryConditionNode(Tree<String> specificOpNode, String id) {
+  private OperatorRepresentation parseProvenanceFilterNode(Tree<String> specificOpNode, String id) {
     if (specificOpNode.children().size() != 1) {
-      throw new IllegalArgumentException("<filter_query_condition> must have a keep token");
+      throw new IllegalArgumentException("<provenance_filter> must have a keep token");
     }
-    return new FilterQueryCondition(
+    return new ProvenanceFilter(
         id,
         requireConditionId(specificOpNode.label()),
         parseConditionKeepNode(specificOpNode.child(0)));
@@ -351,78 +294,51 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     return value.equals(URIR) || value.equals(DRIR);
   }
 
-  private OperatorRepresentation parseMapDuplicateNode(Tree<String> specificOpNode, String id) {
-    return new MapDuplicate(id, Double.parseDouble(specificOpNode.child(0).child(0).label()));
+  private OperatorRepresentation parseDuplicationNode(Tree<String> specificOpNode, String id) {
+    return new Duplication(id, Double.parseDouble(specificOpNode.child(0).child(0).label()));
   }
 
-  private OperatorRepresentation parseMapNoiseNode(Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
-    return new MapNoise(id, specificOpNode.child(0).child(0).label(),
+  private OperatorRepresentation parseNoiseNode(Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
+    return new Noise(id, specificOpNode.child(0).child(0).label(),
         Double.parseDouble(specificOpNode.child(1).child(0).label()), fieldType);
 
   }
 
-  private OperatorRepresentation parseMapConditionPreservingNoiseNode(
-      Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
-    if (specificOpNode.children().size() != 2) {
-      throw new IllegalArgumentException(
-          specificOpNode.label() + " must have field and probability/percentage children");
-    }
-    return new MapConditionPreservingNoise(
-        id,
-        parseTokenNode(specificOpNode.child(0)),
-        Double.parseDouble(parseTokenNode(specificOpNode.child(1))),
-        requireConditionId(specificOpNode.label()),
-        fieldType);
+  private OperatorRepresentation parseRandomReplacementNode(Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
+    return new RandomReplacement(id, specificOpNode.child(0).child(0).label(), fieldType);
   }
 
-  private OperatorRepresentation parseMapRIRNode(Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
-    return new MapRIR(id, specificOpNode.child(0).child(0).label(), fieldType);
-  }
-
-  private OperatorRepresentation parseMapConditionPreservingRIRNode(
-      Tree<String> specificOpNode, String id, FieldSemanticType fieldType) {
-    if (specificOpNode.children().size() != 1) {
-      throw new IllegalArgumentException(
-          specificOpNode.label() + " must have a field child");
-    }
-    return new MapConditionPreservingRIR(
-        id,
-        parseTokenNode(specificOpNode.child(0)),
-        requireConditionId(specificOpNode.label()),
-        fieldType);
-  }
-
-  private OperatorRepresentation parseMapAggregateNode(Tree<String> specificOpNode, String id) {
-    return new MapAggregate(id, specificOpNode.child(0).child(0).label(),
-        MapAggregateAggregatorFunction.valueOf(specificOpNode.child(1).child(0).label().toUpperCase()),
+  private OperatorRepresentation parseMovingAggregateNode(Tree<String> specificOpNode, String id) {
+    return new MovingAggregate(id, specificOpNode.child(0).child(0).label(),
+        AggregationFunction.valueOf(specificOpNode.child(1).child(0).label().toUpperCase()),
         Integer.parseInt(specificOpNode.child(2).child(0).label()));
   }
 
-  private OperatorRepresentation parseMapTimestampPairwiseSwapNode(Tree<String> specificOpNode, String id) {
-    return new MapTimestampPairwiseSwap(id, parseTokenNode(specificOpNode.child(0)).replace("'", ""));
+  private OperatorRepresentation parsePairwiseSwapNode(Tree<String> specificOpNode, String id) {
+    return new PairwiseSwap(id, parseTokenNode(specificOpNode.child(0)).replace("'", ""));
   }
 
-  private OperatorRepresentation parseMapTimestampGroupShuffleNode(Tree<String> specificOpNode, String id) {
-    return new MapTimestampGroupShuffle(id, parseTokenNode(specificOpNode.child(0)).replace("'", ""));
+  private OperatorRepresentation parseGroupShuffleNode(Tree<String> specificOpNode, String id) {
+    return new GroupShuffle(id, parseTokenNode(specificOpNode.child(0)).replace("'", ""));
   }
 
-  private OperatorRepresentation parseMapConditionPairwiseSwapNode(Tree<String> specificOpNode, String id) {
+  private OperatorRepresentation parseProvenancePairwiseSwapNode(Tree<String> specificOpNode, String id) {
     if (specificOpNode.children().size() != 1) {
       throw new IllegalArgumentException(
           specificOpNode.label() + " must have a field child");
     }
-    return new MapConditionPairwiseSwap(
+    return new ProvenancePairwiseSwap(
         id,
         parseTokenNode(specificOpNode.child(0)).replace("'", ""),
         requireConditionId(specificOpNode.label()));
   }
 
-  private OperatorRepresentation parseMapConditionPartitionShuffleNode(Tree<String> specificOpNode, String id) {
+  private OperatorRepresentation parseProvenanceGroupShuffleNode(Tree<String> specificOpNode, String id) {
     if (specificOpNode.children().size() != 1) {
       throw new IllegalArgumentException(
           specificOpNode.label() + " must have a field child");
     }
-    return new MapConditionPartitionShuffle(
+    return new ProvenanceGroupShuffle(
         id,
         parseTokenNode(specificOpNode.child(0)).replace("'", ""),
         requireConditionId(specificOpNode.label()));
@@ -449,7 +365,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
       Map<String, Integer> operatorCounters) {
     if (specificOpNode.children().size() != 5) {
       throw new IllegalArgumentException(
-          specificOpNode.label() + " must have a field, condition, value, and two <pipeline> children");
+          specificOpNode.label() + " must have a field, condition, value, and two <query> children");
     }
     if (!isPipelineNode(specificOpNode.child(3).label())
         || !isPipelineNode(specificOpNode.child(4).label())) {
@@ -462,7 +378,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     String valueToken = parseValueNode(specificOpNode.child(2));
     double value = isSampledValue(valueToken) ? sampleFilterValue(valueToken, field) : Double.parseDouble(valueToken);
 
-    String forkId = "CFK" + operatorCounters.merge("ConditionalFork", 1, Integer::sum);
+    String forkId = "CF" + operatorCounters.merge("ConditionalFork", 1, Integer::sum);
     OperatorRepresentation forkOp = new ConditionalFork(forkId, field, condition, value);
     g.addNode(forkOp);
     g.setArcValue(previousNode, forkOp, ArcType.DEFAULT_ARC);
@@ -471,7 +387,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
         specificOpNode.child(3), specificOpNode.child(4), forkOp, g, operatorCounters);
   }
 
-  private OperatorRepresentation parseQueryConditionForkJoinNode(Tree<String> specificOpNode,
+  private OperatorRepresentation parseProvenanceForkJoinNode(Tree<String> specificOpNode,
       OperatorRepresentation previousNode, Graph<OperatorRepresentation, ArcType> g,
       Map<String, Integer> operatorCounters) {
     if (specificOpNode.children().size() != 2) {
@@ -484,8 +400,8 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
           + " must be pipeline nodes");
     }
 
-    String forkId = "QCF" + operatorCounters.merge("QueryConditionFork", 1, Integer::sum);
-    OperatorRepresentation forkOp = new QueryConditionFork(
+    String forkId = "PFK" + operatorCounters.merge("ProvenanceFork", 1, Integer::sum);
+    OperatorRepresentation forkOp = new ProvenanceFork(
         forkId,
         requireConditionId(specificOpNode.label()));
     g.addNode(forkOp);
@@ -501,16 +417,16 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
       OperatorRepresentation forkOp,
       Graph<OperatorRepresentation, ArcType> g,
       Map<String, Integer> operatorCounters) {
-    String unionId = "U" + operatorCounters.merge("Union", 1, Integer::sum);
-    OperatorRepresentation joinOp = new Union(unionId);
-    g.addNode(joinOp);
+    String mergeId = "M" + operatorCounters.merge("Merge", 1, Integer::sum);
+    OperatorRepresentation mergeOp = new Merge(mergeId);
+    g.addNode(mergeOp);
 
     OperatorRepresentation leftBranch = parsePipelineNode(leftPipelineNode, forkOp, g, operatorCounters);
     OperatorRepresentation rightBranch = parsePipelineNode(rightPipelineNode, forkOp, g, operatorCounters);
-    g.setArcValue(leftBranch, joinOp, ArcType.DEFAULT_ARC);
-    g.setArcValue(rightBranch, joinOp, ArcType.DEFAULT_ARC);
+    g.setArcValue(leftBranch, mergeOp, ArcType.DEFAULT_ARC);
+    g.setArcValue(rightBranch, mergeOp, ArcType.DEFAULT_ARC);
 
-    return joinOp;
+    return mergeOp;
   }
 
   public enum ArcType {
@@ -534,10 +450,10 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
 
     if (isOperatorNode(content)) {
       sb.append("\t".repeat(level)).append(operatorName(content)).append('\n');
-      if (content.startsWith("<fork_")) {
+      if (content.startsWith("<conditional_fork_") || content.startsWith("<provenance_fork")) {
         int printedPipelines = 0;
         for (int i = 0; i < node.children().size(); i++) {
-          if (!node.child(i).label().equals("<pipeline>")) {
+          if (!isPipelineNode(node.child(i).label())) {
             continue;
           }
           if (printedPipelines > 0) {
@@ -553,40 +469,37 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   private static boolean isOperatorNode(String content) {
     return switch (content) {
       case "<filter>", "<filter_discrete_numeric>", "<filter_continuous_numeric>", "<filter_nominal>",
-          "<filter_query_condition>", "<map_duplicate>", "<map_noise>", "<map_noise_nominal>",
-          "<map_noise_discrete_numeric>", "<map_noise_continuous_numeric>",
-          "<map_condition_preserving_noise_nominal>", "<map_condition_preserving_noise_discrete_numeric>",
-          "<map_condition_preserving_noise_continuous_numeric>", "<map_rir_nominal>",
-          "<map_rir_discrete_numeric>", "<map_rir_continuous_numeric>", "<map_condition_preserving_rir_nominal>",
-          "<map_condition_preserving_rir_discrete_numeric>", "<map_condition_preserving_rir_continuous_numeric>",
-          "<map_aggregate>", "<map_aggregate_discrete_numeric>",
-          "<map_aggregate_continuous_numeric>",
-          "<map_timestamp_pairwise_swap_nominal>", "<map_timestamp_pairwise_swap_discrete_numeric>",
-          "<map_timestamp_pairwise_swap_continuous_numeric>",
-          "<map_timestamp_group_shuffle_nominal>", "<map_timestamp_group_shuffle_discrete_numeric>",
-          "<map_timestamp_group_shuffle_continuous_numeric>", "<map_condition_pairwise_swap_nominal>",
-          "<map_condition_pairwise_swap_discrete_numeric>", "<map_condition_pairwise_swap_continuous_numeric>",
-          "<map_condition_partition_shuffle_nominal>", "<map_condition_partition_shuffle_discrete_numeric>",
-          "<map_condition_partition_shuffle_continuous_numeric>", "<contributor_root>", "<fork_discrete_numeric_sorted>",
-          "<fork_continuous_numeric_sorted>", "<fork_nominal_sorted>", "<fork_discrete_numeric_unsorted>",
-          "<fork_continuous_numeric_unsorted>", "<fork_nominal_unsorted>", "<query_condition_fork_sorted>",
-          "<query_condition_fork_unsorted>" -> true;
+          "<provenance_filter>", "<duplication>", "<noise>", "<noise_nominal>",
+          "<noise_discrete_numeric>", "<noise_continuous_numeric>",
+          "<random_replacement_nominal>",
+          "<random_replacement_discrete_numeric>", "<random_replacement_continuous_numeric>",
+          "<moving_aggregate>", "<moving_aggregate_discrete_numeric>",
+          "<moving_aggregate_continuous_numeric>",
+          "<pairwise_swap_nominal>", "<pairwise_swap_discrete_numeric>",
+          "<pairwise_swap_continuous_numeric>",
+          "<group_shuffle_nominal>", "<group_shuffle_discrete_numeric>",
+          "<group_shuffle_continuous_numeric>", "<provenance_pairwise_swap_nominal>",
+          "<provenance_pairwise_swap_discrete_numeric>", "<provenance_pairwise_swap_continuous_numeric>",
+          "<provenance_group_shuffle_nominal>", "<provenance_group_shuffle_discrete_numeric>",
+          "<provenance_group_shuffle_continuous_numeric>", "<provenance_fork_root>", "<conditional_fork_discrete_numeric_sorted>",
+          "<conditional_fork_continuous_numeric_sorted>", "<conditional_fork_nominal_sorted>", "<conditional_fork_discrete_numeric_unsorted>",
+          "<conditional_fork_continuous_numeric_unsorted>", "<conditional_fork_nominal_unsorted>", "<provenance_fork_sorted>",
+          "<provenance_fork_unsorted>" -> true;
       default -> false;
     };
   }
 
   private static boolean isPipelineNode(String content) {
-    return content.equals("<pipeline>")
-        || content.equals("<sorted_pipeline>")
-        || content.equals("<unsorted_pipeline>");
+    return content.equals("<query>")
+        || content.equals("<sorted>")
+        || content.equals("<unsorted>");
   }
 
   private static boolean isOperatorWrapperNode(String content) {
-    return content.equals("<operator>")
-        || content.equals("<sorted_operator>")
-        || content.equals("<unsorted_operator>")
-        || content.equals("<ordinary_operator>")
-        || content.equals("<timestamp_sensitive_operator>")
+    return content.equals("<op>")
+        || content.equals("<sorted_op>")
+        || content.equals("<unsorted_op>")
+        || content.equals("<order_op>")
         || content.equals("<sorted_fork>")
         || content.equals("<unsorted_fork>");
   }
@@ -616,7 +529,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     return sb.toString();
   }
 
-  public enum MapAggregateAggregatorFunction {
+  public enum AggregationFunction {
     MIN,
     AVG,
     MAX
@@ -636,23 +549,15 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     return seed;
   }
 
-  private static TupleFieldType toTupleFieldType(FieldSemanticType fieldType) {
-    return switch (fieldType) {
-      case CONTINUOUS_NUMERIC -> TupleFieldType.CONTINUOUS_NUMERIC;
-      case DISCRETE_NUMERIC -> TupleFieldType.DISCRETE_NUMERIC;
-      case NOMINAL_CATEGORICAL -> TupleFieldType.NOMINAL_CATEGORICAL;
-    };
-  }
-
   public sealed interface OperatorRepresentation
-      permits FilterOperator, FilterQueryCondition, MapDuplicate, MapNoise, MapConditionPreservingNoise,
-      MapRIR, MapConditionPreservingRIR, MapAggregate, MapTimestampPairwiseSwap, MapTimestampGroupShuffle,
-      MapConditionPairwiseSwap, MapConditionPartitionShuffle, ConditionalFork, QueryConditionFork,
-      Union, Source, Sink {
+      permits Filter, ProvenanceFilter, Duplication, Noise,
+      RandomReplacement, MovingAggregate, PairwiseSwap, GroupShuffle,
+      ProvenancePairwiseSwap, ProvenanceGroupShuffle, ConditionalFork, ProvenanceFork,
+      Merge, Source, Sink {
     public String getID();
   }
 
-  public record FilterOperator(String id, String field, String condition, double value)
+  public record Filter(String id, String field, String condition, double value)
       implements OperatorRepresentation {
     @Override
     public String getID() {
@@ -664,7 +569,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     }
   }
 
-  public record FilterQueryCondition(String id, String conditionId, boolean keepMatching)
+  public record ProvenanceFilter(String id, String conditionId, boolean keepMatching)
       implements OperatorRepresentation {
     @Override
     public String getID() {
@@ -688,18 +593,18 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     };
   }
 
-  public record MapDuplicate(String id, double probability) implements OperatorRepresentation {
+  public record Duplication(String id, double probability) implements OperatorRepresentation {
     @Override
     public String getID() {
       return id;
     }
 
     public FlatMapFunction<Tuple, Tuple> createMapFunction() {
-      return new MapDuplicateFunction(probability, deterministicSeed("MapDuplicate", id, probability));
+      return new DuplicationFunction(probability, deterministicSeed("Duplication", id, probability));
     }
   }
 
-  public record MapNoise(String id, String field, double probability, FieldSemanticType fieldType)
+  public record Noise(String id, String field, double probability, FieldSemanticType fieldType)
       implements OperatorRepresentation {
     @Override
     public String getID() {
@@ -707,123 +612,89 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     }
 
     public MapFunction<Tuple, Tuple> createMapFunction() {
-      long seed = deterministicSeed("MapNoise", id, field, probability, fieldType);
+      long seed = deterministicSeed("Noise", id, field, probability, fieldType);
       return switch (fieldType) {
-        case CONTINUOUS_NUMERIC -> new MapNoiseFunction(field, probability, seed);
+        case CONTINUOUS_NUMERIC -> new ContinuousNumericNoiseFunction(field, probability, seed);
         case DISCRETE_NUMERIC -> new DiscreteNumericNoiseFunction(field, probability, seed);
-        case NOMINAL_CATEGORICAL -> new CategoricalNoiseFunction(field, probability, seed);
+        case NOMINAL_CATEGORICAL -> new NominalNoiseFunction(field, probability, seed);
       };
     }
   }
 
-  public record MapConditionPreservingNoise(
-      String id, String field, double probability, String conditionId, FieldSemanticType fieldType)
-      implements OperatorRepresentation {
+  public record RandomReplacement(String id, String field, FieldSemanticType fieldType) implements OperatorRepresentation {
     @Override
     public String getID() {
       return id;
     }
 
     public MapFunction<Tuple, Tuple> createMapFunction() {
-      return new ConditionPreservingNoiseFunction(
-          field,
-          probability,
-          TupleConditionSpec.fromId(conditionId),
-          toTupleFieldType(fieldType),
-          deterministicSeed("MapConditionPreservingNoise", id, field, probability, conditionId, fieldType));
-    }
-  }
-
-  public record MapRIR(String id, String field, FieldSemanticType fieldType) implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public MapFunction<Tuple, Tuple> createRIRMap() {
-      long seed = deterministicSeed("MapRIR", id, field, fieldType);
+      long seed = deterministicSeed("RandomReplacement", id, field, fieldType);
       return switch (fieldType) {
-        case CONTINUOUS_NUMERIC -> new RIRMap(field, seed);
-        case DISCRETE_NUMERIC -> new DiscreteNumericRIRMap(field, seed);
-        case NOMINAL_CATEGORICAL -> new CategoricalRIRMap(field, seed);
+        case CONTINUOUS_NUMERIC -> new ContinuousNumericRandomReplacementFunction(field, seed);
+        case DISCRETE_NUMERIC -> new DiscreteNumericRandomReplacementFunction(field, seed);
+        case NOMINAL_CATEGORICAL -> new NominalRandomReplacementFunction(field, seed);
       };
     }
   }
 
-  public record MapConditionPreservingRIR(String id, String field, String conditionId, FieldSemanticType fieldType)
+  public record MovingAggregate(String id, String field, AggregationFunction aggFunction, int windowSize)
       implements OperatorRepresentation {
     @Override
     public String getID() {
       return id;
     }
 
-    public MapFunction<Tuple, Tuple> createRIRMap() {
-      return new ConditionPreservingRIRMap(
+    public MovingAggregateFunction createMapFunction() {
+      return new MovingAggregateFunction(field, aggFunction, windowSize);
+    }
+  }
+
+  public record PairwiseSwap(String id, String field) implements OperatorRepresentation {
+    @Override
+    public String getID() {
+      return id;
+    }
+
+    public PairwiseSwapFunction createMapFunction() {
+      return new PairwiseSwapFunction(field);
+    }
+  }
+
+  public record GroupShuffle(String id, String field) implements OperatorRepresentation {
+    @Override
+    public String getID() {
+      return id;
+    }
+
+    public GroupShuffleFunction createMapFunction() {
+      return new GroupShuffleFunction(
+          field, deterministicSeed("GroupShuffle", id, field));
+    }
+  }
+
+  public record ProvenancePairwiseSwap(String id, String field, String conditionId) implements OperatorRepresentation {
+    @Override
+    public String getID() {
+      return id;
+    }
+
+    public ProvenancePairwiseSwapFunction createMapFunction() {
+      return new ProvenancePairwiseSwapFunction(field, TupleConditionSpec.fromId(conditionId));
+    }
+  }
+
+  public record ProvenanceGroupShuffle(String id, String field, String conditionId)
+      implements OperatorRepresentation {
+    @Override
+    public String getID() {
+      return id;
+    }
+
+    public ProvenanceGroupShuffleFunction createMapFunction() {
+      return new ProvenanceGroupShuffleFunction(
           field,
           TupleConditionSpec.fromId(conditionId),
-          toTupleFieldType(fieldType),
-          deterministicSeed("MapConditionPreservingRIR", id, field, conditionId, fieldType));
-    }
-  }
-
-  public record MapAggregate(String id, String field, MapAggregateAggregatorFunction aggFunction, int windowSize)
-      implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public MapAggregateFunction createMapFunction() {
-      return new MapAggregateFunction(field, aggFunction, windowSize);
-    }
-  }
-
-  public record MapTimestampPairwiseSwap(String id, String field) implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public TimestampPairwiseFieldSwapFunction createMapFunction() {
-      return new TimestampPairwiseFieldSwapFunction(field);
-    }
-  }
-
-  public record MapTimestampGroupShuffle(String id, String field) implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public TimestampGroupFieldShuffleFunction createMapFunction() {
-      return new TimestampGroupFieldShuffleFunction(
-          field, deterministicSeed("MapTimestampGroupShuffle", id, field));
-    }
-  }
-
-  public record MapConditionPairwiseSwap(String id, String field, String conditionId) implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public ConditionPairwiseFieldSwapFunction createMapFunction() {
-      return new ConditionPairwiseFieldSwapFunction(field, TupleConditionSpec.fromId(conditionId));
-    }
-  }
-
-  public record MapConditionPartitionShuffle(String id, String field, String conditionId)
-      implements OperatorRepresentation {
-    @Override
-    public String getID() {
-      return id;
-    }
-
-    public ConditionPartitionFieldShuffleFunction createMapFunction() {
-      return new ConditionPartitionFieldShuffleFunction(
-          field,
-          TupleConditionSpec.fromId(conditionId),
-          deterministicSeed("MapConditionPartitionShuffle", id, field, conditionId));
+          deterministicSeed("ProvenanceGroupShuffle", id, field, conditionId));
     }
   }
 
@@ -839,7 +710,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     }
   }
 
-  public record QueryConditionFork(String id, String conditionId)
+  public record ProvenanceFork(String id, String conditionId)
       implements OperatorRepresentation {
     @Override
     public String getID() {
@@ -852,7 +723,7 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
     }
   }
 
-  public record Union(String id) implements OperatorRepresentation {
+  public record Merge(String id) implements OperatorRepresentation {
     @Override
     public String getID() {
       return id;
@@ -925,121 +796,100 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
   public static OperatorRepresentation parseOperatorRepresentationFromString(String representation) {
     String operatorName = representation.substring(0, representation.indexOf('['));
     return switch (operatorName) {
-      case "FilterOperator" -> parseFilterOperatorFromString(representation);
-      case "FilterQueryCondition" -> parseFilterQueryConditionFromString(representation);
-      case "MapDuplicate" -> parseMapDuplicateFromString(representation);
-      case "MapNoise" -> parseMapNoiseFromString(representation);
-      case "MapConditionPreservingNoise" -> parseMapConditionPreservingNoiseFromString(representation);
-      case "MapRIR" -> parseMapRIRFromString(representation);
-      case "MapConditionPreservingRIR" -> parseMapConditionPreservingRIRFromString(representation);
-      case "MapAggregate" -> parseMapAggregateFromString(representation);
-      case "MapTimestampPairwiseSwap" -> parseMapTimestampPairwiseSwapFromString(representation);
-      case "MapTimestampGroupShuffle" -> parseMapTimestampGroupShuffleFromString(representation);
-      case "MapConditionPairwiseSwap" -> parseMapConditionPairwiseSwapFromString(representation);
-      case "MapConditionPartitionShuffle" -> parseMapConditionPartitionShuffleFromString(representation);
+      case "Filter" -> parseFilterFromString(representation);
+      case "ProvenanceFilter" -> parseProvenanceFilterFromString(representation);
+      case "Duplication" -> parseDuplicationFromString(representation);
+      case "Noise" -> parseNoiseFromString(representation);
+      case "RandomReplacement" -> parseRandomReplacementFromString(representation);
+      case "MovingAggregate" -> parseMovingAggregateFromString(representation);
+      case "PairwiseSwap" -> parsePairwiseSwapFromString(representation);
+      case "GroupShuffle" -> parseGroupShuffleFromString(representation);
+      case "ProvenancePairwiseSwap" -> parseProvenancePairwiseSwapFromString(representation);
+      case "ProvenanceGroupShuffle" -> parseProvenanceGroupShuffleFromString(representation);
       case "ConditionalFork" -> parseConditionalForkFromString(representation);
-      case "QueryConditionFork" -> parseQueryConditionForkFromString(representation);
-      case "Union" -> parseUnionFromString(representation);
+      case "ProvenanceFork" -> parseProvenanceForkFromString(representation);
+      case "Merge" -> parseMergeFromString(representation);
       case "Source" -> parseSourceFromString(representation);
       case "Sink" -> parseSinkFromString(representation);
       default -> throw new IllegalArgumentException("Unknown operator representation: " + representation);
     };
   }
 
-  public static FilterOperator parseFilterOperatorFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "FilterOperator");
-    return new FilterOperator(
+  public static Filter parseFilterFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "Filter");
+    return new Filter(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         requiredParam(params, "condition", representation),
         Double.parseDouble(requiredParam(params, "value", representation)));
   }
 
-  public static FilterQueryCondition parseFilterQueryConditionFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "FilterQueryCondition");
-    return new FilterQueryCondition(
+  public static ProvenanceFilter parseProvenanceFilterFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "ProvenanceFilter");
+    return new ProvenanceFilter(
         requiredParam(params, "id", representation),
         requiredParam(params, "conditionId", representation),
         Boolean.parseBoolean(requiredParam(params, "keepMatching", representation)));
   }
 
-  public static MapDuplicate parseMapDuplicateFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapDuplicate");
-    return new MapDuplicate(
+  public static Duplication parseDuplicationFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "Duplication");
+    return new Duplication(
         requiredParam(params, "id", representation),
         Double.parseDouble(requiredParam(params, "probability", representation)));
   }
 
-  public static MapNoise parseMapNoiseFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapNoise");
-    return new MapNoise(
+  public static Noise parseNoiseFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "Noise");
+    return new Noise(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         Double.parseDouble(requiredParam(params, "probability", representation)),
         optionalFieldSemanticType(params, representation));
   }
 
-  public static MapConditionPreservingNoise parseMapConditionPreservingNoiseFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapConditionPreservingNoise");
-    return new MapConditionPreservingNoise(
-        requiredParam(params, "id", representation),
-        requiredParam(params, "field", representation),
-        Double.parseDouble(requiredParam(params, "probability", representation)),
-        requiredParam(params, "conditionId", representation),
-        optionalFieldSemanticType(params, representation));
-  }
-
-  public static MapRIR parseMapRIRFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapRIR");
-    return new MapRIR(
+  public static RandomReplacement parseRandomReplacementFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "RandomReplacement");
+    return new RandomReplacement(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         optionalFieldSemanticType(params, representation));
   }
 
-  public static MapConditionPreservingRIR parseMapConditionPreservingRIRFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapConditionPreservingRIR");
-    return new MapConditionPreservingRIR(
+  public static MovingAggregate parseMovingAggregateFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "MovingAggregate");
+    return new MovingAggregate(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
-        requiredParam(params, "conditionId", representation),
-        optionalFieldSemanticType(params, representation));
-  }
-
-  public static MapAggregate parseMapAggregateFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapAggregate");
-    return new MapAggregate(
-        requiredParam(params, "id", representation),
-        requiredParam(params, "field", representation),
-        MapAggregateAggregatorFunction.valueOf(requiredParam(params, "aggFunction", representation)),
+        AggregationFunction.valueOf(requiredParam(params, "aggFunction", representation)),
         Integer.parseInt(requiredParam(params, "windowSize", representation)));
   }
 
-  public static MapTimestampPairwiseSwap parseMapTimestampPairwiseSwapFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapTimestampPairwiseSwap");
-    return new MapTimestampPairwiseSwap(
+  public static PairwiseSwap parsePairwiseSwapFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "PairwiseSwap");
+    return new PairwiseSwap(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation));
   }
 
-  public static MapTimestampGroupShuffle parseMapTimestampGroupShuffleFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapTimestampGroupShuffle");
-    return new MapTimestampGroupShuffle(
+  public static GroupShuffle parseGroupShuffleFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "GroupShuffle");
+    return new GroupShuffle(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation));
   }
 
-  public static MapConditionPairwiseSwap parseMapConditionPairwiseSwapFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapConditionPairwiseSwap");
-    return new MapConditionPairwiseSwap(
+  public static ProvenancePairwiseSwap parseProvenancePairwiseSwapFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "ProvenancePairwiseSwap");
+    return new ProvenancePairwiseSwap(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         requiredParam(params, "conditionId", representation));
   }
 
-  public static MapConditionPartitionShuffle parseMapConditionPartitionShuffleFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "MapConditionPartitionShuffle");
-    return new MapConditionPartitionShuffle(
+  public static ProvenanceGroupShuffle parseProvenanceGroupShuffleFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "ProvenanceGroupShuffle");
+    return new ProvenanceGroupShuffle(
         requiredParam(params, "id", representation),
         requiredParam(params, "field", representation),
         requiredParam(params, "conditionId", representation));
@@ -1054,15 +904,15 @@ public class QueryMapper implements InvertibleMapper<Tree<String>, Graph<Operato
         Double.parseDouble(requiredParam(params, "value", representation)));
   }
 
-  public static QueryConditionFork parseQueryConditionForkFromString(String representation) {
-    Map<String, String> params = parseOperatorParams(representation, "QueryConditionFork");
-    return new QueryConditionFork(
+  public static ProvenanceFork parseProvenanceForkFromString(String representation) {
+    Map<String, String> params = parseOperatorParams(representation, "ProvenanceFork");
+    return new ProvenanceFork(
         requiredParam(params, "id", representation),
         requiredParam(params, "conditionId", representation));
   }
 
-  public static Union parseUnionFromString(String representation) {
-    return new Union(requiredParam(parseOperatorParams(representation, "Union"), "id", representation));
+  public static Merge parseMergeFromString(String representation) {
+    return new Merge(requiredParam(parseOperatorParams(representation, "Merge"), "id", representation));
   }
 
   public static Source parseSourceFromString(String representation) {

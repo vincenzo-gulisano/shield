@@ -5,13 +5,13 @@ import usecase.common.Tuple;
 import java.util.List;
 import java.util.Objects;
 
-public class ConditionPairwiseFieldSwapFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
+public class ProvenancePairwiseSwapFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
 
     private final String field;
     private final TupleConditionSpec condition;
     private Tuple bufferedTuple;
 
-    public ConditionPairwiseFieldSwapFunction(String field, TupleConditionSpec condition) {
+    public ProvenancePairwiseSwapFunction(String field, TupleConditionSpec condition) {
         this.field = Objects.requireNonNull(field, "field");
         this.condition = Objects.requireNonNull(condition, "condition");
     }
@@ -29,7 +29,7 @@ public class ConditionPairwiseFieldSwapFunction implements FlushableFlatMapFunct
         }
 
         if (current.getTimestamp() < bufferedTuple.getTimestamp()) {
-            throw new IllegalArgumentException("ConditionPairwiseFieldSwapFunction requires non-decreasing timestamps");
+            throw new IllegalArgumentException("ProvenancePairwiseSwapFunction requires non-decreasing timestamps");
         }
 
         if (bufferedTuple.getTimestamp() == current.getTimestamp()

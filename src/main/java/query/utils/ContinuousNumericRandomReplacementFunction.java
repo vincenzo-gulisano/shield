@@ -15,14 +15,14 @@ import static query.utils.OperatorUtils.requireFinite;
  *
  * This class is stateful and maintains an internal buffer of recent values
  */
-public class RIRMap implements MapFunction<Tuple, Tuple> {
+public class ContinuousNumericRandomReplacementFunction implements MapFunction<Tuple, Tuple> {
 
     private final String field;
     private double min = Double.MAX_VALUE;
     private double max = Double.MIN_VALUE;
     private final Random random;
 
-    public RIRMap(String field, long seed) {
+    public ContinuousNumericRandomReplacementFunction(String field, long seed) {
         this.field = field;
         this.random = new Random(seed);
     }

@@ -1,7 +1,7 @@
 package query.utils;
 
 import component.operator.in1.map.MapFunction;
-import mappers.QueryMapper.MapAggregateAggregatorFunction;
+import mappers.QueryMapper.AggregationFunction;
 import usecase.common.Tuple;
 
 import java.util.ArrayDeque;
@@ -15,15 +15,15 @@ import static query.utils.OperatorUtils.requireFinite;
  *
  * This class is stateful and maintains an internal buffer of recent values
  */
-public class MapAggregateFunction implements MapFunction<Tuple, Tuple> {
+public class MovingAggregateFunction implements MapFunction<Tuple, Tuple> {
 
     private final String field;
     private final int windowSize;
-    private final MapAggregateAggregatorFunction function;
+    private final AggregationFunction function;
 
     private final Deque<Double> windowBuffer = new ArrayDeque<>();
 
-    public MapAggregateFunction(String field, MapAggregateAggregatorFunction function, int windowSize) {
+    public MovingAggregateFunction(String field, AggregationFunction function, int windowSize) {
         this.field = field;
         this.function = function;
         this.windowSize = windowSize;

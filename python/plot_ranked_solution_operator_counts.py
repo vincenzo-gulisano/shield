@@ -22,38 +22,23 @@ os.environ.setdefault("XDG_CACHE_HOME", str(PLOT_CACHE_DIR))
 os.environ.setdefault("MPLCONFIGDIR", str(PLOT_CACHE_DIR / "matplotlib"))
 
 
-OPERATOR_GROUPS = [
-    (
-        "shield1",
-        [
-            "FilterOperator",
-            "MapDuplicate",
-            "MapNoise",
-            "MapAggregate",
-        ],
-    ),
-    (
-        "dag",
-        [
-            "ConditionalFork",
-            "MapRIR",
-            "MapTimestampPairwiseSwap",
-            "MapTimestampGroupShuffle",
-        ],
-    ),
-    (
-        "provenance",
-        [
-            "FilterQueryCondition",
-            "QueryConditionFork",
-            "MapConditionPreservingNoise",
-            "MapConditionPreservingRIR",
-            "MapConditionPairwiseSwap",
-            "MapConditionPartitionShuffle",
-        ],
-    ),
-]
-OPERATOR_ORDER = [operator for _, operators in OPERATOR_GROUPS for operator in operators]
+# Operator types and their names in the paper, grouped by the configuration that
+# introduces them: B, then KG, then KGP.
+OPERATOR_LABELS = {
+    "Filter": "Filter",
+    "Duplication": "Duplication",
+    "Noise": "Noise",
+    "MovingAggregate": "Moving aggregate",
+    "ConditionalFork": "Conditional fork",
+    "RandomReplacement": "Random replacement",
+    "PairwiseSwap": "Pairwise swap",
+    "GroupShuffle": "Group shuffle",
+    "ProvenanceFilter": "Provenance filter",
+    "ProvenanceFork": "Provenance fork",
+    "ProvenancePairwiseSwap": "Provenance pairwise swap",
+    "ProvenanceGroupShuffle": "Provenance group shuffle",
+}
+OPERATOR_ORDER = list(OPERATOR_LABELS)
 
 SERIES_COLORS = [
     "#1f77b4",
@@ -85,16 +70,6 @@ def operator_counts(
     for individual in select_by_min_metric(dataset, limit, top_one_per_seed_enabled):
         counts.update(operator_types(individual))
     return counts
-
-
-def operator_order(counts_by_label: dict[str, Counter[str]]) -> list[str]:
-    totals = Counter()
-    for counts in counts_by_label.values():
-        totals.update(counts)
-    unexpected = sorted(set(totals) - set(OPERATOR_ORDER))
-    if unexpected:
-        raise ValueError(f"Unexpected operator type(s): {', '.join(unexpected)}")
-    return [operator for operator in OPERATOR_ORDER if operator in totals]
 
 
 def plot_counts_csv_path(output_path: Path) -> Path:
@@ -141,9 +116,7 @@ def plot_counts(
         dataset.label: operator_counts(dataset, limit, top_one_per_seed_enabled)
         for dataset in datasets
     }
-    operators = operator_order(counts_by_label)
-    if not operators:
-        raise ValueError("No operator types found in the selected individuals")
+    operators = OPERATOR_ORDER
 
     n_datasets = len(datasets)
     group_width = 0.82
@@ -168,10 +141,10 @@ def plot_counts(
 
     selection_label = "seed representatives" if top_one_per_seed_enabled else "solutions"
     ax.set_title(f"Operator counts in top {limit} {selection_label} by min metric")
-    ax.set_xlabel("operator type")
+    ax.set_xlabel("operator")
     ax.set_ylabel("count across selected solutions")
     ax.set_xticks(x_positions)
-    ax.set_xticklabels(operators, rotation=40, ha="right")
+    ax.set_xticklabels([OPERATOR_LABELS[operator] for operator in operators], rotation=40, ha="right")
     ax.grid(axis="y", linewidth=0.4, alpha=0.35)
     ax.legend(loc="upper right", frameon=False, ncol=min(n_datasets, 4))
 

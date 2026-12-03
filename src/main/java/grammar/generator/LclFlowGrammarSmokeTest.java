@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class LclFlowExistingGrammarSmokeTest {
+public final class LclFlowGrammarSmokeTest {
 
     private static final Path LCL_GRAMMAR_DIR = Path.of("src/main/resources/grammars/lcl");
     private static final List<FieldDefinition> LCL_FIELDS = List.of(
@@ -25,32 +25,36 @@ public final class LclFlowExistingGrammarSmokeTest {
             FieldDefinition.of("f10", FieldType.DISCRETE_NUMERIC),
             FieldDefinition.of("f11", FieldType.DISCRETE_NUMERIC));
 
-    private LclFlowExistingGrammarSmokeTest() {
+    private LclFlowGrammarSmokeTest() {
     }
 
     public static void main(String[] args) throws IOException {
         Map<String, String> generated = new LinkedHashMap<>();
-        generated.put("lcl.flow.01.bnf", oldAggregateOldValuesGrammar());
-        generated.put("lcl.flow.02.bnf", oldAggregateOldValuesGrammar());
-        generated.put("lcl.flow.04.bnf", timestampAwareDagGrammar());
-        generated.put("lcl.flow.08.bnf", provenanceAwareDagGrammar());
+        generated.put("lcl.flow.B.bnf", bGrammar());
+        generated.put("lcl.flow.KG.bnf", kgGrammar());
+        generated.put("lcl.flow.KGP.bnf", kgpGrammar());
 
+        boolean write = args.length > 0 && args[0].equals("--write");
         for (Map.Entry<String, String> entry : generated.entrySet()) {
-            assertMatches(entry.getKey(), entry.getValue());
+            if (write) {
+                Files.writeString(LCL_GRAMMAR_DIR.resolve(entry.getKey()), entry.getValue());
+            } else {
+                assertMatches(entry.getKey(), entry.getValue());
+            }
         }
         System.exit(0);
     }
 
-    private static String timestampAwareDagGrammar() {
+    private static String kgGrammar() {
         return TypedGrammarGenerator.generate(
                 LCL_FIELDS,
                 Options.timestampAwareDefaults().withSortedOperatorWrappers(true));
     }
 
-    private static String provenanceAwareDagGrammar() {
+    private static String kgpGrammar() {
         return TypedGrammarGenerator.generate(
                 LCL_FIELDS,
-                Options.queryConditionAwareAllOperatorsDefaults().withContributorRoot());
+                Options.provenanceAwareDefaults().withProvenanceForkRoot());
     }
 
     private static void assertMatches(String grammarFile, String generatedGrammar) throws IOException {
@@ -79,14 +83,14 @@ public final class LclFlowExistingGrammarSmokeTest {
         return "Generated grammar does not match " + grammarFile;
     }
 
-    private static String oldAggregateOldValuesGrammar() {
+    private static String bGrammar() {
         return String.join("\n",
-                "<pipeline> ::= <operator> | <operator> <pipeline>",
-                "<operator> ::= <filter> | <map_duplicate> | <map_noise> | <map_aggregate>",
+                "<query> ::= <op> | <op> <query>",
+                "<op> ::= <filter> | <duplication> | <noise> | <moving_aggregate>",
                 "<filter> ::= <attribute> <condition> <value>",
-                "<map_duplicate> ::= <probability>",
-                "<map_noise> ::= <attribute> <percentage>",
-                "<map_aggregate> ::= <attribute> <agg_fun> <window_size>",
+                "<duplication> ::= <probability>",
+                "<noise> ::= <attribute> <percentage>",
+                "<moving_aggregate> ::= <attribute> <agg_fun> <window_size>",
                 "<attribute> ::= f1 | f2 | f3 | f4 | f5 | f6 | f7 | f8 | f9 | f10 | f11",
                 "<condition> ::= lt | gt",
                 "<value> ::= <dig> . <dig> <dig> E <sign> <dig>",

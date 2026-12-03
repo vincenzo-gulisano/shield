@@ -12,32 +12,20 @@ PLOT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("XDG_CACHE_HOME", str(PLOT_CACHE_DIR))
 os.environ.setdefault("MPLCONFIGDIR", str(PLOT_CACHE_DIR / "matplotlib"))
 
-ID_TO_EXPERIMENT = {
-    "shield1-oldPriv": "01",
-    "shield1-newPriv": "02",
-    "shield2": "04",
-    "shield2_prov": "08",
-}
-EXPERIMENT_ORDER = ["01", "02", "04", "08"]
-EXPERIMENT_LABELS = {
-    "01": "01\nShield 1\nold privacy",
-    "02": "02\nShield 1\nnew privacy",
-    "04": "04\nDAG\nnew privacy",
-    "08": "08\nDAG + prov\nnew privacy",
-}
+CONFIGURATIONS = ["B", "K", "KG", "KGP"]
 QUERY_KEY_FIELDS = ["id", "ranking_mode", "selection_rank", "seed", "graph_hash"]
 AVERAGE_FIELDS = [
     "target_rate_per_s",
     "input_throughput_per_s",
     "output_throughput_per_s",
-    "output_input_ratio",
+    "selectivity",
     "avg_latency_ms",
     "max_latency_ms",
     "max_latency_minus_avg_latency_ms",
     "latency_slope_ms_per_s",
     "total_operators",
     "stateful_operators",
-    "branches_or_joins",
+    "branches_or_merges",
 ]
 BOXPLOT_CSV_FIELDS = [
     "setup",
@@ -97,9 +85,7 @@ def selection_key(row: dict[str, str], selection: str) -> tuple[float, int]:
 def average_repetitions(rows: list[dict[str, str]], selection: str) -> dict[str, str]:
     rows = sorted(rows, key=lambda row: (int(row["run"]), int(row["repetition"])))
     first = rows[0]
-    experiment = ID_TO_EXPERIMENT.get(first["id"], first["id"])
     averaged = {
-        "experiment": experiment,
         "selection": selection,
         "id": first["id"],
         "ranking_mode": first["ranking_mode"],
@@ -126,9 +112,9 @@ def average(rows: list[dict[str, str]], field: str) -> str:
 
 
 def plot_row_key(row: dict[str, str]) -> tuple[int, str, int, int, str]:
-    experiment_index = EXPERIMENT_ORDER.index(row["experiment"]) if row["experiment"] in EXPERIMENT_ORDER else 999
+    configuration_index = CONFIGURATIONS.index(row["id"]) if row["id"] in CONFIGURATIONS else 999
     return (
-        experiment_index,
+        configuration_index,
         row["id"],
         int(row["selection_rank"]),
         int(row["seed"]),
@@ -142,11 +128,11 @@ def acceptable_latency(row: dict[str, str]) -> bool:
     return float(row["max_latency_ms"]) <= 3.0 * float(row["avg_latency_ms"])
 
 
-def metric_values(rows: list[dict[str, str]], metric: str, experiment: str) -> list[float]:
+def metric_values(rows: list[dict[str, str]], metric: str, configuration: str) -> list[float]:
     return [
         float(row[metric])
         for row in rows
-        if row["experiment"] == experiment and row.get(metric, "")
+        if row["id"] == configuration and row.get(metric, "")
     ]
 
 
@@ -185,11 +171,11 @@ def write_boxplot_csvs(
         with csv_path.open("w", newline="") as file:
             writer = csv.DictWriter(file, fieldnames=BOXPLOT_CSV_FIELDS)
             writer.writeheader()
-            for experiment in EXPERIMENT_ORDER:
+            for configuration in CONFIGURATIONS:
                 writer.writerow(
                     {
-                        "setup": EXPERIMENT_LABELS[experiment].replace("\n", " "),
-                        **boxplot_summary(metric_values(rows, metric, experiment)),
+                        "setup": configuration,
+                        **boxplot_summary(metric_values(rows, metric, configuration)),
                     }
                 )
         csv_paths.append(csv_path)
@@ -206,15 +192,9 @@ def plot(rows: list[dict[str, str]], output_pdf: Path, title: str | None) -> Non
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    labels = [EXPERIMENT_LABELS[experiment] for experiment in EXPERIMENT_ORDER]
-    throughput = [
-        [float(row["input_throughput_per_s"]) for row in rows if row["experiment"] == experiment]
-        for experiment in EXPERIMENT_ORDER
-    ]
-    latency = [
-        [float(row["avg_latency_ms"]) for row in rows if row["experiment"] == experiment]
-        for experiment in EXPERIMENT_ORDER
-    ]
+    labels = CONFIGURATIONS
+    throughput = [metric_values(rows, "input_throughput_per_s", configuration) for configuration in CONFIGURATIONS]
+    latency = [metric_values(rows, "avg_latency_ms", configuration) for configuration in CONFIGURATIONS]
     colors = ["#4c78a8", "#f58518", "#54a24b", "#b279a2"]
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))

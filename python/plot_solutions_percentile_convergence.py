@@ -248,8 +248,6 @@ def plot_summary(
 
     if title:
         figure.suptitle(f"{title} ({mode_label})")
-    else:
-        figure.suptitle(f"Max balanced-score convergence ({mode_label})")
     figure.tight_layout(rect=(0, 0, 1, 0.93))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(output_path, dpi=200)

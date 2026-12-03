@@ -15,12 +15,12 @@ import java.util.Random;
  *
  * This class is stateful and maintains an internal buffer of recent values
  */
-public class MapDuplicateFunction implements FlatMapFunction<Tuple, Tuple> {
+public class DuplicationFunction implements FlatMapFunction<Tuple, Tuple> {
 
     private final Random random;
     private final double prob;
 
-    public MapDuplicateFunction(double prob, long seed) {
+    public DuplicationFunction(double prob, long seed) {
         this.random = new Random(seed);
         this.prob = prob;
     }

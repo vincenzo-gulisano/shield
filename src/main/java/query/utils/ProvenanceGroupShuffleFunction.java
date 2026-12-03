@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Random;
 
-public class ConditionPartitionFieldShuffleFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
+public class ProvenanceGroupShuffleFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
 
     private final String field;
     private final TupleConditionSpec condition;
@@ -16,7 +16,7 @@ public class ConditionPartitionFieldShuffleFunction implements FlushableFlatMapF
     private final List<Tuple> currentGroup = new ArrayList<>();
     private Long currentTimestamp;
 
-    public ConditionPartitionFieldShuffleFunction(String field, TupleConditionSpec condition, long seed) {
+    public ProvenanceGroupShuffleFunction(String field, TupleConditionSpec condition, long seed) {
         this.field = Objects.requireNonNull(field, "field");
         this.condition = Objects.requireNonNull(condition, "condition");
         this.seed = seed;
@@ -36,7 +36,7 @@ public class ConditionPartitionFieldShuffleFunction implements FlushableFlatMapF
         }
 
         if (timestamp < currentTimestamp) {
-            throw new IllegalArgumentException("ConditionPartitionFieldShuffleFunction requires non-decreasing timestamps");
+            throw new IllegalArgumentException("ProvenanceGroupShuffleFunction requires non-decreasing timestamps");
         }
 
         if (timestamp == currentTimestamp) {

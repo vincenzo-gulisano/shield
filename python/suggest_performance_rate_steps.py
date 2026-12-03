@@ -14,7 +14,7 @@ FIELDNAMES = [
     "step_seconds",
     "bucket_millis",
 ]
-ID_ORDER = ["shield1-oldPriv", "shield1-newPriv", "shield2", "shield2_prov"]
+ID_ORDER = ["B", "K", "KG", "KGP"]
 
 
 def read_rates(index_csv: Path) -> dict[str, list[float]]:

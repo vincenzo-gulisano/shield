@@ -15,7 +15,7 @@ import java.util.Random;
  * output tuple, and output tuples are emitted in the same timestamp/key order as the input group.
  * Only the selected field values are permuted across tuples sharing the same timestamp.
  */
-public class TimestampGroupFieldShuffleFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
+public class GroupShuffleFunction implements FlushableFlatMapFunction<Tuple, Tuple> {
 
     private final String field;
     private final long seed;
@@ -23,7 +23,7 @@ public class TimestampGroupFieldShuffleFunction implements FlushableFlatMapFunct
     private Long currentTimestamp;
     private boolean enabled = true;
 
-    public TimestampGroupFieldShuffleFunction(String field, long seed) {
+    public GroupShuffleFunction(String field, long seed) {
         this.field = Objects.requireNonNull(field, "field");
         this.seed = seed;
     }
@@ -42,7 +42,7 @@ public class TimestampGroupFieldShuffleFunction implements FlushableFlatMapFunct
         }
 
         if (timestamp < currentTimestamp) {
-            throw new IllegalArgumentException("TimestampGroupFieldShuffleFunction requires non-decreasing timestamps");
+            throw new IllegalArgumentException("GroupShuffleFunction requires non-decreasing timestamps");
         }
 
         if (timestamp == currentTimestamp) {

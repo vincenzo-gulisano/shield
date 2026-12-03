@@ -5,14 +5,13 @@ from collections import Counter
 from dataclasses import dataclass
 
 
-STRUCTURAL_NODES = {"Source", "Sink", "Union"}
+STRUCTURAL_NODES = {"Source", "Sink", "Merge"}
 STATEFUL_OPERATORS = {
-    "MapAggregate",
-    "MapCountUniqueKeys",
-    "MapTimestampGroupShuffle",
-    "MapTimestampPairwiseSwap",
-    "MapConditionPairwiseSwap",
-    "MapConditionPartitionShuffle",
+    "MovingAggregate",
+    "PairwiseSwap",
+    "GroupShuffle",
+    "ProvenancePairwiseSwap",
+    "ProvenanceGroupShuffle",
 }
 NODE_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9]*)\[id=")
 ARC_RE = re.compile(
@@ -27,7 +26,7 @@ ID_RE = re.compile(r"\bid=([^,\]]+)")
 class GraphMetrics:
     total_operators: int
     stateful_operators: int
-    branches_or_joins: int
+    branches_or_merges: int
 
 
 def graph_metrics(individual: str) -> GraphMetrics:
@@ -43,11 +42,11 @@ def graph_metrics(individual: str) -> GraphMetrics:
         out_degree[node_id(source)] += 1
         in_degree[node_id(target)] += 1
     branch_points = sum(1 for degree in out_degree.values() if degree > 1)
-    join_points = sum(1 for degree in in_degree.values() if degree > 1)
+    merge_points = sum(1 for degree in in_degree.values() if degree > 1)
     return GraphMetrics(
         total_operators=len(operators),
         stateful_operators=sum(1 for operator in operators if operator in STATEFUL_OPERATORS),
-        branches_or_joins=max(branch_points, join_points),
+        branches_or_merges=max(branch_points, merge_points),
     )
 
 
