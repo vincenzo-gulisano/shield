@@ -78,6 +78,11 @@ final class InstrumentedStream<T> implements Stream<T> {
     }
 
     @Override
+    public void flush(int producerIndex) {
+        delegate.flush(producerIndex);
+    }
+
+    @Override
     public void clear() {
         delegate.clear();
     }
