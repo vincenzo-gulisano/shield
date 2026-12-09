@@ -21,6 +21,8 @@ import usecase.common.QueryTimeoutException;
 import usecase.common.Tuple;
 import usecase.common.flow.InstrumentedStreamFactory;
 import usecase.common.flow.StreamFlowInstrumentation;
+import usecase.common.parallel.ParallelWiring;
+import usecase.common.parallel.Parallelism;
 
 /**
  * Branch-sensitive LCL flow query that uses all daily load-profile fields.
@@ -64,6 +66,21 @@ public final class LclFlowAllFieldsMainQuery {
     }
 
     public static QueryResult process(List<Tuple> inputStream, String queryId, Settings settings) {
+        return process(inputStream, queryId, settings, Parallelism.SEQUENTIAL);
+    }
+
+    /**
+     * Runs the query with the given parallelism degrees. Operator names are {@code active-day},
+     * {@code tariff-router}, and, for each branch ({@code std}, {@code tou}),
+     * {@code <branch>-alert-filter}, {@code <branch>-branch-key}, {@code <branch>-alert-summary},
+     * and {@code <branch>-count-filter}; with {@link Parallelism#SEQUENTIAL} the query is the one
+     * used during the search.
+     */
+    public static QueryResult process(
+            List<Tuple> inputStream,
+            String queryId,
+            Settings settings,
+            Parallelism parallelism) {
         if (inputStream == null || inputStream.isEmpty()) {
             throw new IllegalArgumentException("inputStream cannot be null or empty");
         }
@@ -83,7 +100,7 @@ public final class LclFlowAllFieldsMainQuery {
                 new InstrumentedStreamFactory(new BackoffStreamFactory(), instrumentation),
                 settings.streamCapacity());
         query.setBackoff(1, 1, 1);
-        BuiltQuery builtQuery = buildQuery(query, inputStream, queryId, settings);
+        BuiltQuery builtQuery = buildQuery(query, inputStream, queryId, settings, parallelism);
 
         runUntilSinksFinish(query, builtQuery.sinks(), settings.maxWaitMillis(), "LCL all-fields flow query");
 
@@ -99,7 +116,7 @@ public final class LclFlowAllFieldsMainQuery {
         }
         Query original = new Query(settings.streamCapacity());
         original.setBackoff(1, 1, 1);
-        BuiltQuery builtQuery = buildQuery(original, inputStream, queryId, settings);
+        BuiltQuery builtQuery = buildQuery(original, inputStream, queryId, settings, Parallelism.SEQUENTIAL);
         boolean uidsWereEnabled = UIDFactory.INSTANCE.isUIDsEnabled();
         if (!uidsWereEnabled) {
             UIDFactory.INSTANCE.enableUIDs();
@@ -123,7 +140,8 @@ public final class LclFlowAllFieldsMainQuery {
             Query query,
             List<Tuple> inputStream,
             String queryId,
-            Settings settings) {
+            Settings settings,
+            Parallelism parallelism) {
         List<Tuple> outputTuples = Collections.synchronizedList(new ArrayList<>());
 
         // Source: replay one daily tuple per household/day from the prepared LCL flow dataset.
@@ -131,50 +149,71 @@ public final class LclFlowAllFieldsMainQuery {
                 "source-" + queryId,
                 CollectionSourceFactory.fromList(inputStream, 0L));
         // Active-day filter: remove inactive or nearly empty records before branch scoring.
-        Operator<Tuple, Tuple> activeFilter = query.addFilterOperator(
+        List<Operator<Tuple, Tuple>> activeFilter = ParallelWiring.replicas(
                 "active-day-" + queryId,
-                tuple -> tuple.getField("f2") >= settings.minDailyKwh()
-                        && tuple.getField("f11") < settings.maxZeroHalfHours());
+                parallelism.degree("active-day"),
+                id -> query.addFilterOperator(
+                        id,
+                        tuple -> tuple.getField("f2") >= settings.minDailyKwh()
+                                && tuple.getField("f11") < settings.maxZeroHalfHours()));
 
         // Tariff router: Std records use high-load screening; ToU records use evening-peak screening.
-        ConditionalTupleRouterOperator tariffRouter = new ConditionalTupleRouterOperator(
+        // Its first output is the Std branch and its second the ToU branch.
+        List<Operator<Tuple, Tuple>> tariffRouter = ParallelWiring.replicas(
                 "tariff-router-" + queryId,
-                tuple -> tuple.getField("f1") == 0d);
-        query.addOperator(tariffRouter);
+                parallelism.degree("tariff-router"),
+                id -> query.addOperator(new ConditionalTupleRouterOperator(id, tuple -> tuple.getField("f1") == 0d)));
 
         // Std alert filter: synthetic broad daily-load risk over all load-profile features.
-        Operator<Tuple, Tuple> stdAlertFilter = query.addFilterOperator(
+        List<Operator<Tuple, Tuple>> stdAlertFilter = ParallelWiring.replicas(
                 "std-alert-filter-" + queryId,
-                tuple -> stdDailyLoadRisk(tuple, settings) >= settings.stdAlertThreshold());
+                parallelism.degree("std-alert-filter"),
+                id -> query.addFilterOperator(
+                        id,
+                        tuple -> stdDailyLoadRisk(tuple, settings) >= settings.stdAlertThreshold()));
         // ToU alert filter: synthetic tariff-sensitive evening-peak risk over all load-profile features.
-        Operator<Tuple, Tuple> touAlertFilter = query.addFilterOperator(
+        List<Operator<Tuple, Tuple>> touAlertFilter = ParallelWiring.replicas(
                 "tou-alert-filter-" + queryId,
-                tuple -> touEveningPeakRisk(tuple, settings) >= settings.touAlertThreshold());
+                parallelism.degree("tou-alert-filter"),
+                id -> query.addFilterOperator(
+                        id,
+                        tuple -> touEveningPeakRisk(tuple, settings) >= settings.touAlertThreshold()));
 
         // Branch key maps: group all alerting households by day and tariff branch.
-        Operator<Tuple, Tuple> stdBranchKey = query.addMapOperator(
+        List<Operator<Tuple, Tuple>> stdBranchKey = ParallelWiring.replicas(
                 "std-branch-key-" + queryId,
-                tuple -> withKey(tuple, "tariff_0"));
-        Operator<Tuple, Tuple> touBranchKey = query.addMapOperator(
+                parallelism.degree("std-branch-key"),
+                id -> query.addMapOperator(id, tuple -> withKey(tuple, "tariff_0")));
+        List<Operator<Tuple, Tuple>> touBranchKey = ParallelWiring.replicas(
                 "tou-branch-key-" + queryId,
-                tuple -> withKey(tuple, "tariff_1"));
+                parallelism.degree("tou-branch-key"),
+                id -> query.addMapOperator(id, tuple -> withKey(tuple, "tariff_1")));
 
         // Summary flat maps: emit one day/tariff alert tuple containing averages for f2..f11 and
-        // the branch-specific risk score.
-        Operator<Tuple, Tuple> stdAlertSummary = query.addOperator(new FlushableFlatMapOperator<>(
+        // the branch-specific risk score. Each replica gets its own summary function; since the
+        // key is constant per branch, all tuples of a branch reach the same replica.
+        List<Operator<Tuple, Tuple>> stdAlertSummary = ParallelWiring.replicas(
                 "std-alert-summary-" + queryId,
-                new AllFieldsAlertSummaryFunction(tuple -> stdDailyLoadRisk(tuple, settings))));
-        Operator<Tuple, Tuple> touAlertSummary = query.addOperator(new FlushableFlatMapOperator<>(
+                parallelism.degree("std-alert-summary"),
+                id -> query.addOperator(new FlushableFlatMapOperator<>(
+                        id,
+                        new AllFieldsAlertSummaryFunction(tuple -> stdDailyLoadRisk(tuple, settings)))));
+        List<Operator<Tuple, Tuple>> touAlertSummary = ParallelWiring.replicas(
                 "tou-alert-summary-" + queryId,
-                new AllFieldsAlertSummaryFunction(tuple -> touEveningPeakRisk(tuple, settings))));
+                parallelism.degree("tou-alert-summary"),
+                id -> query.addOperator(new FlushableFlatMapOperator<>(
+                        id,
+                        new AllFieldsAlertSummaryFunction(tuple -> touEveningPeakRisk(tuple, settings)))));
 
         // Count filters: suppress branch/day summaries with too few alerting households.
-        Operator<Tuple, Tuple> stdCountFilter = query.addFilterOperator(
+        List<Operator<Tuple, Tuple>> stdCountFilter = ParallelWiring.replicas(
                 "std-count-filter-" + queryId,
-                tuple -> tuple.getField("f2") >= settings.minAlertHouseholds());
-        Operator<Tuple, Tuple> touCountFilter = query.addFilterOperator(
+                parallelism.degree("std-count-filter"),
+                id -> query.addFilterOperator(id, tuple -> tuple.getField("f2") >= settings.minAlertHouseholds()));
+        List<Operator<Tuple, Tuple>> touCountFilter = ParallelWiring.replicas(
                 "tou-count-filter-" + queryId,
-                tuple -> tuple.getField("f2") >= settings.minAlertHouseholds());
+                parallelism.degree("tou-count-filter"),
+                id -> query.addFilterOperator(id, tuple -> tuple.getField("f2") >= settings.minAlertHouseholds()));
 
         // Sinks: collect final semantic outputs from independent Std and ToU branches.
         Sink<Tuple> stdSink = query.addBaseSink("std-sink-" + queryId, event -> {
@@ -188,20 +227,29 @@ public final class LclFlowAllFieldsMainQuery {
             }
         });
 
-        query.connect(source, activeFilter)
-                .connect(activeFilter, tariffRouter)
-                .connect(tariffRouter, stdAlertFilter)
-                .connect(tariffRouter, touAlertFilter)
-                .connect(stdAlertFilter, stdBranchKey)
-                .connect(stdBranchKey, stdAlertSummary)
-                .connect(stdAlertSummary, stdCountFilter)
-                .connect(stdCountFilter, stdSink, InactiveBackoff.INSTANCE)
-                .connect(touAlertFilter, touBranchKey)
-                .connect(touBranchKey, touAlertSummary)
-                .connect(touAlertSummary, touCountFilter)
-                .connect(touCountFilter, touSink, InactiveBackoff.INSTANCE);
+        ParallelWiring.connect(query, List.of(source), activeFilter);
+        ParallelWiring.connect(query, activeFilter, tariffRouter);
+        // Std branch first, then ToU: each tariff-router replica gets its outputs in this order.
+        ParallelWiring.connect(query, tariffRouter, stdAlertFilter);
+        ParallelWiring.connect(query, tariffRouter, touAlertFilter);
+        ParallelWiring.connect(query, stdAlertFilter, stdBranchKey);
+        ParallelWiring.connect(query, stdBranchKey, stdAlertSummary);
+        ParallelWiring.connect(query, stdAlertSummary, stdCountFilter);
+        connectToSink(query, stdCountFilter, stdSink);
+        ParallelWiring.connect(query, touAlertFilter, touBranchKey);
+        ParallelWiring.connect(query, touBranchKey, touAlertSummary);
+        ParallelWiring.connect(query, touAlertSummary, touCountFilter);
+        connectToSink(query, touCountFilter, touSink);
 
         return new BuiltQuery(outputTuples, List.of(stdSink, touSink));
+    }
+
+    private static void connectToSink(Query query, List<Operator<Tuple, Tuple>> producers, Sink<Tuple> sink) {
+        if (producers.size() == 1) {
+            query.connect(producers.get(0), sink, InactiveBackoff.INSTANCE);
+        } else {
+            ParallelWiring.connect(query, producers, List.of(sink));
+        }
     }
 
     private static void runUntilSinksFinish(
