@@ -17,6 +17,10 @@ cp outputs/geolife_all.csv $paper/geolife_all.csv
 cp outputs/lcl_flow_all_ops.csv $paper/lcl_flow_all_ops.csv
 cp outputs/geolife_all_ops.csv $paper/geolife_all_ops.csv
 
+# Fidelity over parallel variants (TikZ)
+cp outputs/lcl_flow_KGP_variants_fidelity_plot.csv $paper/lcl_flow_KGP_variants_fidelity_plot.csv
+cp outputs/geolife_KGP_variants_fidelity_plot.csv $paper/geolife_KGP_variants_fidelity_plot.csv
+
 # Progression (TikZ)
 mkdir -p $paper/lcl_flow_KGP $paper/geolife_KGP
 cp outputs/lcl_flow_KGP/p75*.svg.tsv $paper/lcl_flow_KGP/
