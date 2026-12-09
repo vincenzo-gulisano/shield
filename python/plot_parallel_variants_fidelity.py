@@ -5,7 +5,9 @@ count (named tN-i) over all solutions, after the sequential target query (fideli
 
 With --write-csv it also writes the plotted values next to the output (.csv extension), one column per
 box: seq for the sequential query, then pX for the thread counts with X% more threads than the
-sequential query (rounded). Columns have different lengths; shorter ones are padded with nan.
+sequential query (rounded). Two last columns, position (1 for the first box) and min, hold the minimum
+of each box (the worst case over its variants and solutions). Columns have different lengths; shorter
+ones are padded with nan.
 """
 
 import argparse
@@ -52,12 +54,15 @@ def read_boxes(csv_path: Path) -> list[tuple[str, list[float]]]:
 def write_boxes_csv(boxes: list[tuple[str, list[float]]], output_path: Path) -> Path:
     csv_path = output_path.with_suffix(".csv")
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    length = max(len(values) for _, values in boxes)
+    columns = [(name, [f"{value:.12g}" for value in values]) for name, values in boxes]
+    columns.append(("position", [str(position) for position in range(1, len(boxes) + 1)]))
+    columns.append(("min", [f"{min(values):.12g}" for _, values in boxes]))
+    length = max(len(values) for _, values in columns)
     with csv_path.open("w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow([name for name, _ in boxes])
+        writer.writerow([name for name, _ in columns])
         for i in range(length):
-            writer.writerow([f"{values[i]:.12g}" if i < len(values) else "nan" for _, values in boxes])
+            writer.writerow([values[i] if i < len(values) else "nan" for _, values in columns])
     return csv_path
 
 
@@ -74,6 +79,7 @@ def plot(csv_path: Path, output_path: Path, write_csv: bool) -> None:
     boxes = read_boxes(csv_path)
     figure, ax = plt.subplots(figsize=(max(4.0, 0.55 * len(boxes) + 1.5), 3.6))
     ax.boxplot([values for _, values in boxes], tick_labels=[tick_label(name) for name, _ in boxes], showfliers=True)
+    ax.scatter(range(1, len(boxes) + 1), [min(values) for _, values in boxes], marker="x", color="black", zorder=3)
     ax.set_xlabel("extra threads")
     ax.set_ylabel("fidelity")
     ax.grid(axis="y", linewidth=0.4, alpha=0.35)
