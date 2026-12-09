@@ -71,12 +71,14 @@ java -cp $jar usecase.analysis.ProfileParallelVariants --use-case lcl-flow --spe
 python python/generate_parallel_variants.py variants --use-case lcl-flow --profiles $base_folder/lcl_flow_variant_profiles.txt -o src/main/resources/configs/lcl.flow.variants.txt
 python python/extract_ranked_solution_queries.py --csvs $base_folder/lcl_flow_KGP/individuals/unique_solutions.csv --ids KGP -i $seeds --top-one-per-seed -o $base_folder/lcl_flow_KGP_top_queries.csv
 java -cp $jar usecase.analysis.ScoreFidelityVariants --use-case lcl-flow --manifest $base_folder/lcl_flow_KGP_top_queries.csv --variants src/main/resources/configs/lcl.flow.variants.txt --output $base_folder/lcl_flow_KGP_variants_fidelity.csv
+python python/plot_parallel_variants_fidelity.py --write-csv --csv $base_folder/lcl_flow_KGP_variants_fidelity.csv -o $base_folder/lcl_flow_KGP_variants_fidelity_plot.pdf
 
 python python/generate_parallel_variants.py specs --use-case geolife-mobility -o $base_folder/geolife_variant_specs.txt
 java -cp $jar usecase.analysis.ProfileParallelVariants --use-case geolife-mobility --specs $base_folder/geolife_variant_specs.txt --output $base_folder/geolife_variant_profiles.txt
 python python/generate_parallel_variants.py variants --use-case geolife-mobility --profiles $base_folder/geolife_variant_profiles.txt -o src/main/resources/configs/geolife.mobility.variants.txt
 python python/extract_ranked_solution_queries.py --csvs $base_folder/geolife_KGP/individuals/unique_solutions.csv --ids KGP -i $seeds --top-one-per-seed -o $base_folder/geolife_KGP_top_queries.csv
 java -cp $jar usecase.analysis.ScoreFidelityVariants --use-case geolife-mobility --manifest $base_folder/geolife_KGP_top_queries.csv --variants src/main/resources/configs/geolife.mobility.variants.txt --output $base_folder/geolife_KGP_variants_fidelity.csv
+python python/plot_parallel_variants_fidelity.py --write-csv --csv $base_folder/geolife_KGP_variants_fidelity.csv -o $base_folder/geolife_KGP_variants_fidelity_plot.pdf
 
 # Queries for the throughput/latency benchmarks
 python python/extract_ranked_solution_queries.py --csvs $base_folder/lcl_flow_B/individuals/unique_solutions.csv $base_folder/lcl_flow_K/individuals/unique_solutions.csv $base_folder/lcl_flow_KG/individuals/unique_solutions.csv $base_folder/lcl_flow_KGP/individuals/unique_solutions.csv --ids B K KG KGP -i $seeds --top-one-per-seed -o $base_folder/lcl_flow_benchmark_queries.csv
