@@ -1,0 +1,12 @@
+# Parallel variants of the GeoLife target query scored by ScoreFidelityVariants.
+# One per line, name: operator=degree,...; operators not listed have degree 1.
+# The sequential variant (all degrees 1) is always scored too, as the surrogate.
+all-2: user-visit=2,stationary-visit=2,cell-key=2,cell-hotspot=2,hotspot-filter=2
+all-4: user-visit=4,stationary-visit=4,cell-key=4,cell-hotspot=4,hotspot-filter=4
+all-8: user-visit=8,stationary-visit=8,cell-key=8,cell-hotspot=8,hotspot-filter=8
+aggregates-2: user-visit=2,cell-hotspot=2
+aggregates-4: user-visit=4,cell-hotspot=4
+aggregates-8: user-visit=8,cell-hotspot=8
+random-1: user-visit=2,stationary-visit=1,cell-key=4,cell-hotspot=1,hotspot-filter=8
+random-2: user-visit=8,stationary-visit=8,cell-key=8,cell-hotspot=2,hotspot-filter=1
+random-3: user-visit=8,stationary-visit=1,cell-key=8,cell-hotspot=8,hotspot-filter=1

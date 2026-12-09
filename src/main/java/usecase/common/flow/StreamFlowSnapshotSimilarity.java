@@ -8,29 +8,50 @@ public final class StreamFlowSnapshotSimilarity {
     private static final double TUPLE_WORST_CASE_ERROR = 2.0;
     private static final double KEY_WORST_CASE_ERROR = 1.0;
 
-    private final StreamFlowInstrumentation.Snapshot originalProfile;
+    private final StreamFlowInstrumentation.Snapshot profileOnOriginalData;
     private final double dMax;
 
-    public StreamFlowSnapshotSimilarity(StreamFlowInstrumentation.Snapshot originalProfile) {
-        if (originalProfile == null) {
+    public StreamFlowSnapshotSimilarity(StreamFlowInstrumentation.Snapshot profileOnOriginalData) {
+        if (profileOnOriginalData == null) {
             throw new IllegalArgumentException("Original profile cannot be null");
         }
-        this.originalProfile = copyOf(originalProfile);
-        this.dMax = calculateDMax(this.originalProfile);
+        this.profileOnOriginalData = copyOf(profileOnOriginalData);
+        this.dMax = calculateDMax(this.profileOnOriginalData);
     }
 
-    public double apply(StreamFlowInstrumentation.Snapshot modifiedProfile) {
-        if (modifiedProfile == null) {
+    public double apply(StreamFlowInstrumentation.Snapshot profileOnModifiedData) {
+        if (profileOnModifiedData == null) {
             return 0.0;
         }
-        validateCompatible(originalProfile, modifiedProfile);
+        validateCompatible(profileOnOriginalData, profileOnModifiedData);
         double distance = Math.sqrt(
-                sumOfSquaredRelativeErrors(originalProfile.tupleCounts(), modifiedProfile.tupleCounts())
-                        + sumOfSquaredRelativeErrors(originalProfile.keyCounts(), modifiedProfile.keyCounts()));
+                sumOfSquaredRelativeErrors(profileOnOriginalData.tupleCounts(), profileOnModifiedData.tupleCounts())
+                        + sumOfSquaredRelativeErrors(profileOnOriginalData.keyCounts(), profileOnModifiedData.keyCounts()));
         if (dMax == 0.0) {
             return distance == 0.0 ? 1.0 : 0.0;
         }
         return Math.max(0.0, 1.0 - distance / dMax);
+    }
+
+    /**
+     * Checks that two profiles of the same query, run with different query ids, list the same
+     * streams in the same order; rows are compared by position, so a mismatch would silently
+     * compare different streams.
+     */
+    public static void requireSameStreams(
+            StreamFlowInstrumentation.Snapshot profileOnOriginalData,
+            String queryIdOnOriginalData,
+            StreamFlowInstrumentation.Snapshot profileOnModifiedData,
+            String queryIdOnModifiedData) {
+        List<String> namesOnOriginalData = profileOnOriginalData.streamNames().stream()
+                .map(name -> name.replace(queryIdOnOriginalData, "<query>"))
+                .toList();
+        List<String> namesOnModifiedData = profileOnModifiedData.streamNames().stream()
+                .map(name -> name.replace(queryIdOnModifiedData, "<query>"))
+                .toList();
+        if (!namesOnOriginalData.equals(namesOnModifiedData)) {
+            throw new IllegalStateException("Flow profiles list different streams: " + namesOnOriginalData + " vs " + namesOnModifiedData);
+        }
     }
 
     public static StreamFlowInstrumentation.Snapshot emptyLike(StreamFlowInstrumentation.Snapshot snapshot) {
@@ -61,10 +82,10 @@ public final class StreamFlowSnapshotSimilarity {
         return copy;
     }
 
-    private static double calculateDMax(StreamFlowInstrumentation.Snapshot originalProfile) {
+    private static double calculateDMax(StreamFlowInstrumentation.Snapshot profileOnOriginalData) {
         double sum = 0.0;
-        sum += worstCaseSum(originalProfile.tupleCounts(), TUPLE_WORST_CASE_ERROR);
-        sum += worstCaseSum(originalProfile.keyCounts(), KEY_WORST_CASE_ERROR);
+        sum += worstCaseSum(profileOnOriginalData.tupleCounts(), TUPLE_WORST_CASE_ERROR);
+        sum += worstCaseSum(profileOnOriginalData.keyCounts(), KEY_WORST_CASE_ERROR);
         return Math.sqrt(sum);
     }
 
@@ -80,40 +101,40 @@ public final class StreamFlowSnapshotSimilarity {
         return sum;
     }
 
-    private static double sumOfSquaredRelativeErrors(long[][] original, long[][] modified) {
+    private static double sumOfSquaredRelativeErrors(long[][] countsOnOriginalData, long[][] countsOnModifiedData) {
         double sum = 0.0;
-        for (int row = 0; row < original.length; row++) {
-            for (int col = 0; col < original[row].length; col++) {
-                sum += squaredRelativeError(original[row][col], modified[row][col]);
+        for (int row = 0; row < countsOnOriginalData.length; row++) {
+            for (int col = 0; col < countsOnOriginalData[row].length; col++) {
+                sum += squaredRelativeError(countsOnOriginalData[row][col], countsOnModifiedData[row][col]);
             }
         }
         return sum;
     }
 
-    private static double squaredRelativeError(long original, long modified) {
-        if (original == 0L) {
-            return modified == 0L ? 0.0 : 1.0;
+    private static double squaredRelativeError(long countOnOriginalData, long countOnModifiedData) {
+        if (countOnOriginalData == 0L) {
+            return countOnModifiedData == 0L ? 0.0 : 1.0;
         }
-        double relativeError = Math.abs((double) original - modified) / original;
+        double relativeError = Math.abs((double) countOnOriginalData - countOnModifiedData) / countOnOriginalData;
         return relativeError * relativeError;
     }
 
     private static void validateCompatible(
-            StreamFlowInstrumentation.Snapshot originalProfile,
-            StreamFlowInstrumentation.Snapshot modifiedProfile) {
-        if (originalProfile == null) {
+            StreamFlowInstrumentation.Snapshot profileOnOriginalData,
+            StreamFlowInstrumentation.Snapshot profileOnModifiedData) {
+        if (profileOnOriginalData == null) {
             throw new IllegalArgumentException("Original profile cannot be null");
         }
-        if (originalProfile.minTimestamp() != modifiedProfile.minTimestamp()
-                || originalProfile.maxTimestamp() != modifiedProfile.maxTimestamp()
-                || originalProfile.timeBins() != modifiedProfile.timeBins()
-                || originalProfile.streamNames().size() != modifiedProfile.streamNames().size()) {
+        if (profileOnOriginalData.minTimestamp() != profileOnModifiedData.minTimestamp()
+                || profileOnOriginalData.maxTimestamp() != profileOnModifiedData.maxTimestamp()
+                || profileOnOriginalData.timeBins() != profileOnModifiedData.timeBins()
+                || profileOnOriginalData.streamNames().size() != profileOnModifiedData.streamNames().size()) {
             throw new IllegalArgumentException("Flow snapshots are not compatible");
         }
-        validateMatrixShape(originalProfile.streamNames(), originalProfile.tupleCounts(), originalProfile.timeBins());
-        validateMatrixShape(originalProfile.streamNames(), originalProfile.keyCounts(), originalProfile.timeBins());
-        validateMatrixShape(modifiedProfile.streamNames(), modifiedProfile.tupleCounts(), modifiedProfile.timeBins());
-        validateMatrixShape(modifiedProfile.streamNames(), modifiedProfile.keyCounts(), modifiedProfile.timeBins());
+        validateMatrixShape(profileOnOriginalData.streamNames(), profileOnOriginalData.tupleCounts(), profileOnOriginalData.timeBins());
+        validateMatrixShape(profileOnOriginalData.streamNames(), profileOnOriginalData.keyCounts(), profileOnOriginalData.timeBins());
+        validateMatrixShape(profileOnModifiedData.streamNames(), profileOnModifiedData.tupleCounts(), profileOnModifiedData.timeBins());
+        validateMatrixShape(profileOnModifiedData.streamNames(), profileOnModifiedData.keyCounts(), profileOnModifiedData.timeBins());
     }
 
     private static void validateMatrixShape(List<String> streamNames, long[][] matrix, int timeBins) {

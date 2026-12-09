@@ -5,6 +5,8 @@ import io.github.ericmedvet.jgea.core.problem.SimpleMOProblem;
 import io.github.ericmedvet.jgea.core.representation.graph.Graph;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.SequencedMap;
 import java.util.TreeMap;
@@ -23,7 +25,9 @@ import query.LiebreContext;
 import usecase.common.QueryTimeoutException;
 import usecase.common.Tuple;
 import usecase.common.TupleMatchingScore;
+import usecase.common.flow.StreamFlowInstrumentation;
 import usecase.common.flow.StreamFlowSnapshotSimilarity;
+import usecase.common.parallel.Parallelism;
 
 public class GeoLifeMobilityStreamAnonymizationProblem implements
         SimpleMOProblem<Graph<OperatorRepresentation, ArcType>, Double> {
@@ -55,6 +59,7 @@ public class GeoLifeMobilityStreamAnonymizationProblem implements
     private final KAnonymityPrivacyCardinality kAnonymityPrivacy;
     private final LinkageAttackPrivacy linkageAttackPrivacy;
     private final StreamFlowSnapshotSimilarity fidelitySimilarity;
+    private final Map<Parallelism, StreamFlowInstrumentation.Snapshot> variantBaselineFlows = new ConcurrentHashMap<>();
 
     public GeoLifeMobilityStreamAnonymizationProblem(
             String inputCsvPath,
@@ -146,6 +151,49 @@ public class GeoLifeMobilityStreamAnonymizationProblem implements
                         e);
             }
         };
+    }
+
+    /**
+     * Fidelity of the anonymization query for each variant of the target query, by variant name.
+     * The synthetic stream is generated once; each variant runs on the original input once (cached
+     * across calls) and on the synthetic stream. The sequential variant uses the same baseline as
+     * the search, so its score is the surrogate fidelity. A variant that times out scores 0.
+     */
+    public SequencedMap<String, Double> computeFidelityScoresForGivenAnonymizationQueryAndVariants(
+            Graph<OperatorRepresentation, ArcType> anonymizationQuery,
+            SequencedMap<String, Parallelism> variants) {
+        List<Tuple> modifiedEvents;
+        try {
+            modifiedEvents = sortedByTimestampAndKey(
+                    new LiebreAnonymizationQueryFromGraph().processAnonymizationQuery(anonymizationQuery, inputTuples));
+        } catch (Exception e) {
+            throw new RuntimeException("Error executing anonymization query for anonymizationQuery " + anonymizationQuery, e);
+        }
+        SequencedMap<String, Double> scores = new LinkedHashMap<>();
+        for (Map.Entry<String, Parallelism> variant : variants.entrySet()) {
+            StreamFlowInstrumentation.Snapshot baselineFlow = variantBaselineFlows.computeIfAbsent(
+                    variant.getValue(),
+                    parallelism -> parallelism.equals(Parallelism.SEQUENTIAL)
+                            ? baselineOutcome.flow()
+                            : GeoLifeMobilityMainQuery.process(inputTuples, "main", querySettings, parallelism).flow());
+            if (modifiedEvents.isEmpty()) {
+                scores.put(variant.getKey(), new StreamFlowSnapshotSimilarity(baselineFlow)
+                        .apply(StreamFlowSnapshotSimilarity.emptyLike(baselineFlow)));
+                continue;
+            }
+            String queryId = "GEOLIFE-MOBILITY-" + QUERY_COUNTER.getAndIncrement();
+            try {
+                StreamFlowInstrumentation.Snapshot modifiedFlow =
+                        GeoLifeMobilityMainQuery.process(modifiedEvents, queryId, querySettings, variant.getValue()).flow();
+                StreamFlowSnapshotSimilarity.requireSameStreams(baselineFlow, "main", modifiedFlow, queryId);
+                scores.put(variant.getKey(), new StreamFlowSnapshotSimilarity(baselineFlow).apply(modifiedFlow));
+            } catch (QueryTimeoutException e) {
+                LOGGER.warn("TIMEOUT {} (variant {}): {}; fidelity scored 0",
+                        queryId, variant.getKey(), e.getMessage());
+                scores.put(variant.getKey(), 0.0);
+            }
+        }
+        return scores;
     }
 
     private double privacyScore(List<Tuple> modifiedEvents) {

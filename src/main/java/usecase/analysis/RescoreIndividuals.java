@@ -152,7 +152,7 @@ public final class RescoreIndividuals {
         }
     }
 
-    private static CsvTable readCsv(Path path) throws IOException {
+    static CsvTable readCsv(Path path) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String headerLine = reader.readLine();
             if (headerLine == null) {
@@ -212,7 +212,7 @@ public final class RescoreIndividuals {
         return values;
     }
 
-    private static void writeCsv(
+    static void writeCsv(
             Path path,
             List<String> header,
             List<Map<String, String>> rows) throws IOException {
@@ -256,7 +256,7 @@ public final class RescoreIndividuals {
         return "\"" + value.replace("\"", "\"\"") + "\"";
     }
 
-    private record CsvTable(List<String> header, List<Map<String, String>> rows) {
+    record CsvTable(List<String> header, List<Map<String, String>> rows) {
     }
 
     private record Options(

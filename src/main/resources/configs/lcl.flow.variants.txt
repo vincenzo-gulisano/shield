@@ -1,0 +1,13 @@
+# Parallel variants of the LCL target query scored by ScoreFidelityVariants.
+# One per line, name: operator=degree,...; operators not listed have degree 1.
+# The sequential variant (all degrees 1) is always scored too, as the surrogate.
+# The alert summaries use one key per branch, so they get degree 1 or 2 only.
+stateless-2: active-day=2,tariff-router=2,std-alert-filter=2,tou-alert-filter=2,std-branch-key=2,tou-branch-key=2,std-count-filter=2,tou-count-filter=2
+stateless-4: active-day=4,tariff-router=4,std-alert-filter=4,tou-alert-filter=4,std-branch-key=4,tou-branch-key=4,std-count-filter=4,tou-count-filter=4
+stateless-8: active-day=8,tariff-router=8,std-alert-filter=8,tou-alert-filter=8,std-branch-key=8,tou-branch-key=8,std-count-filter=8,tou-count-filter=8
+stateless-2-summaries-2: active-day=2,tariff-router=2,std-alert-filter=2,tou-alert-filter=2,std-branch-key=2,tou-branch-key=2,std-count-filter=2,tou-count-filter=2,std-alert-summary=2,tou-alert-summary=2
+stateless-4-summaries-2: active-day=4,tariff-router=4,std-alert-filter=4,tou-alert-filter=4,std-branch-key=4,tou-branch-key=4,std-count-filter=4,tou-count-filter=4,std-alert-summary=2,tou-alert-summary=2
+stateless-8-summaries-2: active-day=8,tariff-router=8,std-alert-filter=8,tou-alert-filter=8,std-branch-key=8,tou-branch-key=8,std-count-filter=8,tou-count-filter=8,std-alert-summary=2,tou-alert-summary=2
+random-1: active-day=8,tariff-router=4,std-alert-filter=2,tou-alert-filter=1,std-branch-key=4,tou-branch-key=1,std-count-filter=1,tou-count-filter=1,std-alert-summary=1,tou-alert-summary=2
+random-2: active-day=2,tariff-router=8,std-alert-filter=1,tou-alert-filter=2,std-branch-key=8,tou-branch-key=8,std-count-filter=2,tou-count-filter=4,std-alert-summary=1,tou-alert-summary=1
+random-3: active-day=8,tariff-router=4,std-alert-filter=1,tou-alert-filter=8,std-branch-key=1,tou-branch-key=2,std-count-filter=4,tou-count-filter=1,std-alert-summary=2,tou-alert-summary=2
