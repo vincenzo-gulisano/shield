@@ -20,6 +20,8 @@ import usecase.common.QueryTimeoutException;
 import usecase.common.Tuple;
 import usecase.common.flow.InstrumentedStreamFactory;
 import usecase.common.flow.StreamFlowInstrumentation;
+import usecase.common.parallel.ParallelWiring;
+import usecase.common.parallel.Parallelism;
 
 public final class GeoLifeMobilityMainQuery {
 
@@ -33,6 +35,19 @@ public final class GeoLifeMobilityMainQuery {
     }
 
     public static QueryResult process(List<Tuple> inputStream, String queryId, Settings settings) {
+        return process(inputStream, queryId, settings, Parallelism.SEQUENTIAL);
+    }
+
+    /**
+     * Runs the query with the given parallelism degrees. Operator names are {@code user-visit},
+     * {@code stationary-visit}, {@code cell-key}, {@code cell-hotspot}, and {@code hotspot-filter};
+     * with {@link Parallelism#SEQUENTIAL} the query is the one used during the search.
+     */
+    public static QueryResult process(
+            List<Tuple> inputStream,
+            String queryId,
+            Settings settings,
+            Parallelism parallelism) {
         if (inputStream == null || inputStream.isEmpty()) {
             throw new IllegalArgumentException("inputStream cannot be null or empty");
         }
@@ -63,7 +78,7 @@ public final class GeoLifeMobilityMainQuery {
                 new InstrumentedStreamFactory(new BackoffStreamFactory(), instrumentation),
                 settings.streamCapacity());
         query.setBackoff(1, 1, 1);
-        BuiltQuery builtQuery = buildQuery(query, inputStream, queryId, settings);
+        BuiltQuery builtQuery = buildQuery(query, inputStream, queryId, settings, parallelism);
 
         runUntilSinksFinish(query, List.of(builtQuery.sink()), settings.maxWaitMillis(), "GeoLife mobility query");
         builtQuery.outputTuples().sort(Comparator.comparingLong(Tuple::getTimestamp).thenComparing(Tuple::getKey));
@@ -79,7 +94,7 @@ public final class GeoLifeMobilityMainQuery {
         }
         Query original = new Query(settings.streamCapacity());
         original.setBackoff(1, 1, 1);
-        BuiltQuery builtQuery = buildQuery(original, inputStream, queryId, settings);
+        BuiltQuery builtQuery = buildQuery(original, inputStream, queryId, settings, Parallelism.SEQUENTIAL);
         boolean uidsWereEnabled = UIDFactory.INSTANCE.isUIDsEnabled();
         if (!uidsWereEnabled) {
             UIDFactory.INSTANCE.enableUIDs();
@@ -104,42 +119,57 @@ public final class GeoLifeMobilityMainQuery {
             Query query,
             List<Tuple> inputStream,
             String queryId,
-            Settings settings) {
+            Settings settings,
+            Parallelism parallelism) {
         List<Tuple> outputTuples = Collections.synchronizedList(new ArrayList<>());
         Source<Tuple> source = query.addBaseSource(
                 "source-" + queryId,
                 CollectionSourceFactory.fromList(inputStream, 0L));
-        Operator<Tuple, Tuple> userVisitAggregate = query.addTimeAggregateOperator(
+        // Each replica gets its own window; tuples reach the replicas by key (user, then cell).
+        List<Operator<Tuple, Tuple>> userVisitAggregate = ParallelWiring.replicas(
                 "user-visit-" + queryId,
-                settings.userWindowSizeMillis(),
-                settings.userWindowSlideMillis(),
-                new GeoLifeUserVisitWindow());
-        Operator<Tuple, Tuple> stationaryVisitFilter = query.addFilterOperator(
+                parallelism.degree("user-visit"),
+                id -> query.addTimeAggregateOperator(
+                        id,
+                        settings.userWindowSizeMillis(),
+                        settings.userWindowSlideMillis(),
+                        new GeoLifeUserVisitWindow()));
+        List<Operator<Tuple, Tuple>> stationaryVisitFilter = ParallelWiring.replicas(
                 "stationary-visit-" + queryId,
-                tuple -> isStationaryVisit(tuple, settings));
-        Operator<Tuple, Tuple> cellKeyMapper = query.addMapOperator(
+                parallelism.degree("stationary-visit"),
+                id -> query.addFilterOperator(id, tuple -> isStationaryVisit(tuple, settings)));
+        List<Operator<Tuple, Tuple>> cellKeyMapper = ParallelWiring.replicas(
                 "cell-key-" + queryId,
-                tuple -> withCellKey(tuple, settings.gridSizeMeters()));
-        Operator<Tuple, Tuple> cellHotspotAggregate = query.addTimeAggregateOperator(
+                parallelism.degree("cell-key"),
+                id -> query.addMapOperator(id, tuple -> withCellKey(tuple, settings.gridSizeMeters())));
+        List<Operator<Tuple, Tuple>> cellHotspotAggregate = ParallelWiring.replicas(
                 "cell-hotspot-" + queryId,
-                settings.cellWindowSizeMillis(),
-                settings.cellWindowSlideMillis(),
-                new GeoLifeCellHotspotWindow());
-        Operator<Tuple, Tuple> hotspotFilter = query.addFilterOperator(
+                parallelism.degree("cell-hotspot"),
+                id -> query.addTimeAggregateOperator(
+                        id,
+                        settings.cellWindowSizeMillis(),
+                        settings.cellWindowSlideMillis(),
+                        new GeoLifeCellHotspotWindow()));
+        List<Operator<Tuple, Tuple>> hotspotFilter = ParallelWiring.replicas(
                 "hotspot-filter-" + queryId,
-                tuple -> isHotspot(tuple, settings));
+                parallelism.degree("hotspot-filter"),
+                id -> query.addFilterOperator(id, tuple -> isHotspot(tuple, settings)));
         Sink<Tuple> sink = query.addBaseSink("sink-" + queryId, event -> {
             if (event != null) {
                 outputTuples.add(event);
             }
         });
 
-        query.connect(source, userVisitAggregate)
-                .connect(userVisitAggregate, stationaryVisitFilter)
-                .connect(stationaryVisitFilter, cellKeyMapper)
-                .connect(cellKeyMapper, cellHotspotAggregate)
-                .connect(cellHotspotAggregate, hotspotFilter)
-                .connect(hotspotFilter, sink, InactiveBackoff.INSTANCE);
+        ParallelWiring.connect(query, List.of(source), userVisitAggregate);
+        ParallelWiring.connect(query, userVisitAggregate, stationaryVisitFilter);
+        ParallelWiring.connect(query, stationaryVisitFilter, cellKeyMapper);
+        ParallelWiring.connect(query, cellKeyMapper, cellHotspotAggregate);
+        ParallelWiring.connect(query, cellHotspotAggregate, hotspotFilter);
+        if (hotspotFilter.size() == 1) {
+            query.connect(hotspotFilter.get(0), sink, InactiveBackoff.INSTANCE);
+        } else {
+            ParallelWiring.connect(query, hotspotFilter, List.of(sink));
+        }
 
         return new BuiltQuery(outputTuples, sink);
     }
