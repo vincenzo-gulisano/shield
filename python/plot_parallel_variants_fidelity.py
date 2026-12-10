@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Plots the fidelity of solutions over parallel variants of the target query, as written by
-usecase.analysis.ScoreFidelityVariants: one box per thread count, pooling all variants with that
-count (named tN-i) over all solutions, after the sequential target query (fidelity_sequential).
+"""Plots how the fidelity of solutions degrades over parallel variants of the target query, as scored by
+usecase.analysis.ScoreFidelityVariants.
 
-With --write-csv it also writes the plotted values next to the output (.csv extension), one column per
-box: seq for the sequential query, then pX for the thread counts with X% more threads than the
-sequential query (rounded). Two last columns, position (1 for the first box) and min, hold the minimum
-of each box (the worst case over its variants and solutions). Columns have different lengths; shorter
-ones are padded with nan.
+For each solution and each thread count, the degradation is the lowest fidelity over the variants with
+that count (named tN-i) minus the fidelity on the sequential target query (fidelity_sequential, the
+surrogate used by the search). The plot shows, against the extra threads relative to the sequential
+query, the median degradation over the solutions as a line and the Q1-Q3 range as a band; the sequential
+query is the point (0, 0).
+
+With --write-csv it also writes the plotted values next to the output (.csv extension), with columns
+extra_threads (percent of the sequential query's threads, rounded), median, q1 and q3.
 """
 
 import argparse
 import csv
 import os
 import re
+import statistics
 import tempfile
 from pathlib import Path
 
@@ -27,8 +30,8 @@ os.environ.setdefault("MPLCONFIGDIR", str(PLOT_CACHE_DIR / "matplotlib"))
 VARIANT_COLUMN = re.compile(r"fidelity_t(\d+)-\d+")
 
 
-def read_boxes(csv_path: Path) -> list[tuple[str, list[float]]]:
-    """Returns (column name, values) per box: the sequential query, then each thread count."""
+def read_degradations(csv_path: Path) -> list[tuple[int, list[float]]]:
+    """Returns (extra threads in percent, degradation of each solution) per thread count, sequential first."""
     raise_csv_field_size_limit()
     with csv_path.open(newline="") as file:
         rows = list(csv.DictReader(file))
@@ -43,31 +46,32 @@ def read_boxes(csv_path: Path) -> list[tuple[str, list[float]]]:
         raise ValueError(f"No variant columns (fidelity_tN-i) in {csv_path}")
     # Variants start one thread above the sequential query.
     sequential_threads = min(by_threads) - 1
-    boxes = [("seq", [float(row["fidelity_sequential"]) for row in rows])]
+    points = [(0, [0.0] * len(rows))]
     for threads in sorted(by_threads):
         percent = round(100 * (threads - sequential_threads) / sequential_threads)
-        values = [float(row[column]) for column in by_threads[threads] for row in rows]
-        boxes.append((f"p{percent}", values))
-    return boxes
+        degradations = [
+            min(float(row[column]) for column in by_threads[threads]) - float(row["fidelity_sequential"])
+            for row in rows
+        ]
+        points.append((percent, degradations))
+    return points
 
 
-def write_boxes_csv(boxes: list[tuple[str, list[float]]], output_path: Path) -> Path:
+def summarize(values: list[float]) -> tuple[float, float, float]:
+    """Returns the median, Q1 and Q3 of the values."""
+    q1, median, q3 = statistics.quantiles(values, n=4, method="inclusive")
+    return median, q1, q3
+
+
+def write_points_csv(points: list[tuple[int, list[float]]], output_path: Path) -> Path:
     csv_path = output_path.with_suffix(".csv")
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    columns = [(name, [f"{value:.12g}" for value in values]) for name, values in boxes]
-    columns.append(("position", [str(position) for position in range(1, len(boxes) + 1)]))
-    columns.append(("min", [f"{min(values):.12g}" for _, values in boxes]))
-    length = max(len(values) for _, values in columns)
     with csv_path.open("w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow([name for name, _ in columns])
-        for i in range(length):
-            writer.writerow([values[i] if i < len(values) else "nan" for _, values in columns])
+        writer.writerow(["extra_threads", "median", "q1", "q3"])
+        for percent, values in points:
+            writer.writerow([percent, *(f"{value:.12g}" for value in summarize(values))])
     return csv_path
-
-
-def tick_label(name: str) -> str:
-    return "seq." if name == "seq" else f"+{name[1:]}%"
 
 
 def plot(csv_path: Path, output_path: Path, write_csv: bool) -> None:
@@ -76,23 +80,24 @@ def plot(csv_path: Path, output_path: Path, write_csv: bool) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    boxes = read_boxes(csv_path)
-    figure, ax = plt.subplots(figsize=(max(4.0, 0.55 * len(boxes) + 1.5), 3.6))
-    ax.boxplot([values for _, values in boxes], tick_labels=[tick_label(name) for name, _ in boxes], showfliers=True)
-    ax.scatter(range(1, len(boxes) + 1), [min(values) for _, values in boxes], marker="x", color="black", zorder=3)
-    ax.set_xlabel("extra threads")
-    ax.set_ylabel("fidelity")
-    ax.grid(axis="y", linewidth=0.4, alpha=0.35)
+    points = read_degradations(csv_path)
+    x = [percent for percent, _ in points]
+    median, q1, q3 = zip(*(summarize(values) for _, values in points))
+    figure, ax = plt.subplots(figsize=(max(4.0, 0.04 * max(x) + 1.5), 3.6))
+    ax.fill_between(x, q1, q3, alpha=0.3)
+    ax.plot(x, median, marker="o")
+    ax.set_xlabel("extra threads (%)")
+    ax.set_ylabel("fidelity degradation")
+    ax.grid(linewidth=0.4, alpha=0.35)
     figure.tight_layout()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(output_path, dpi=200)
     plt.close(figure)
 
-    print(f"Plotted {len(boxes)} boxes from {csv_path}: " + ", ".join(
-        f"{tick_label(name)} ({len(values)} values)" for name, values in boxes))
+    print(f"Plotted the degradation of {len(points[0][1])} solutions at {len(points)} thread counts from {csv_path}")
     print(f"Wrote plot to {output_path}")
     if write_csv:
-        print(f"Wrote plot data to {write_boxes_csv(boxes, output_path)}")
+        print(f"Wrote plot data to {write_points_csv(points, output_path)}")
 
 
 def parse_args() -> argparse.Namespace:
